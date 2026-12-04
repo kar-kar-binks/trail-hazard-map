@@ -79,16 +79,46 @@
 
 \section*{Project status}
 
-\textbf{Trail difficulty from 3D reconstruction.} We reconstruct Swiss (Mattertal) hiking trails in 3D from Mapillary photos using our own structure-from-motion and plane-sweep stereo, and test whether 3D ground geometry predicts the trail category (easy hiking vs.\ mountain hiking) better than appearance alone. We changed direction after feedback that the earlier plan was not complex or vision-heavy enough.
+\textbf{TrailGuard: what am I looking at, and where does the trail go?} Given an ordinary hiking photo from the Swiss Alps, we work out exactly which way the camera was pointing by matching its mountain skyline to a 3D terrain model, then draw the official hiking trails (coloured by difficulty) and summit names onto the photo, hiding what lies behind a ridge. We moved to this direction after feedback that the earlier plan was not complex or vision-heavy enough.
 
-A first end-to-end version runs. Only 123 of the 1069 matched photos downloaded as real images, and 56 of those have usable ground geometry. On held-out sequences, geometry alone has the highest balanced accuracy (0.68, 95\% interval 0.51--0.81) against 0.61 for DINOv2 image features, but the intervals overlap widely, so we cannot yet claim a difference.
+\textbf{Working now.} The pipeline runs end to end on Mapillary photos around the Mattertal:
+(1) our ray-marching renderer computes the 360$^\circ$ horizon from the Copernicus 30\,m elevation model, with earth curvature and refraction;
+(2) a sky model, our own logistic regression on DINOv2 patch features, is trained without hand labels from photos whose first alignment was confident;
+(3) a search over heading, tilt, roll and focal length, followed by our robust Levenberg--Marquardt refinement, fits the horizon to the photo and scores its own confidence;
+(4) our two-view geometry and rotation averaging carry orientation to nearby photos of the same walk;
+(5) trails and summits are projected with occlusion tests, in an interactive web app with a phone-screen layout.
+
+\begin{center}
+\includegraphics[width=\linewidth]{report/generated/progress.jpg}
+\small The same photo with the phone's compass (left) and our estimated orientation (right). Photo: Mapillary contributor, CC BY-SA 4.0.
+\end{center}
+
+\textbf{Results so far} (development set: 600 photos, 16 walks). The relative rotation between two photos of one walk can be measured independently from matched image features. We compare it with the relative rotation implied by the two estimated orientations:
+
+\begin{center}
+\small
+\begin{tabular}{lrr}
+\toprule
+Method & Photos oriented & Median disagreement \\
+\midrule
+Phone compass, level camera & 600 & $9.35^\circ$ \\
+Skyline fit, colour-based sky rule & 220 & $0.93^\circ$ \\
+Skyline fit, learned sky (ours) & 215 & $0.80^\circ$ \\
+Ours, carried along walks & 261 & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+On the same photo pairs as our method, the compass disagrees by $9.27^\circ$. This measures consistency between photos, not absolute accuracy.
+
+\textbf{Next, before December 12.} Score the held-out test walks (307 photos) with the method now fixed; measure recovery of known poses on synthetic skylines; hand-label summits and skylines for an absolute accuracy check; and prepare the report and poster. While building the new pipeline we also corrected an error in our earlier latitude column and rebuilt the photo-to-trail matching from Mapillary's positions (907 photos).
 
 \section*{Team contributions}
 
 \begin{description}
-\item[Mingxin (Bowen) Liu] Mingxin built the ground-truth dataset by matching 1069 Mapillary photos in the Mattertal region to Swiss hiking trails, each labelled with its trail category. Mingxin added quality-control filtering, photo thumbnails and image URL columns to the matched table. Mingxin also produced an example figure showing matched photos on the map. This table is the data and the labels that the current pipeline uses.
+\item[Mingxin (Bowen) Liu] Mingxin built the ground-truth dataset by matching 1069 Mapillary photos in the Mattertal region to Swiss hiking trails, each labelled with its trail category. Mingxin added quality-control filtering, photo thumbnails and image URL columns to the matched table. Mingxin also produced an example figure showing matched photos on the map. The current pipeline uses the photo set from this table, with positions taken from Mapillary and trails re-matched to the official data.
 
-\item[Kartik Shrivastava] Kartik set up the repository and early demo prototypes, then redirected the project to 3D trail reconstruction after the complexity feedback. Kartik directed an AI coding assistant (Claude Code), which wrote the current code: feature matching, two-view pose estimation, bundle adjustment, plane-sweep stereo, ground analysis, DINOv2 fusion and the evaluation. These runs produced the results above, with COLMAP and GPS used as outside checks on the camera poses. Next, Kartik plans to review and verify that code, download the full-resolution photo set and rerun the experiments.
+\item[Kartik Shrivastava] Kartik set up the repository and early demo prototypes, then redirected the project after the complexity feedback. Kartik directed an AI coding assistant (Claude Code), which wrote the current code: horizon renderer, skyline alignment, sky model, two-view geometry and rotation averaging, trail and summit overlay, web app and evaluation. The assistant also found the latitude error and wrote the re-matching step. Next, Kartik plans to review and verify the code and results.
 
 \item[Noah Kaufman] Noah collected data for a Yosemite Half Dome study site. This consisted of Sentinel-2 satellite imagery for two dates and GPS coordinates along the trail. The data is not used in the new direction, which relies on ground-level photo sequences.
 \end{description}

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10241c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TrailGuard">
+<title>TrailGuard</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <strong>TrailGuard</strong>
+  <nav>
+    <button data-tab="map" class="on">Map</button>
+    <button data-tab="view">Photo</button>
+    <button data-tab="label">Label</button>
+    <button data-tab="about">About</button>
+  </nav>
+</header>
+<main>
+  <section id="map" class="tab on"><div id="leaflet"></div></section>
+  <section id="view" class="tab">
+    <div class="stage"><canvas id="canvas"></canvas></div>
+    <div class="bar">
+      <button id="prev">&#9664;</button>
+      <button id="play">Walk</button>
+      <button id="next">&#9654;</button>
+      <span id="badge"></span>
+    </div>
+    <div class="bar" id="modes">
+      <button data-pose="best" class="on">TrailGuard</button>
+      <button data-pose="compass">Phone compass</button>
+    </div>
+    <div class="bar toggles">
+      <label><input type="checkbox" id="trails" checked> Trails</label>
+      <label><input type="checkbox" id="peaks" checked> Peaks</label>
+      <label><input type="checkbox" id="ridge" checked> Horizon</label>
+      <label><input type="checkbox" id="found"> Matched edge</label>
+    </div>
+    <p class="legend"><i class="k0"></i> Hiking <i class="k1"></i> Mountain <i class="k2"></i> Alpine</p>
+    <p id="info"></p>
+  </section>
+  <section id="label" class="tab">
+    <p class="help">Ground truth. Pick a summit in the strip, then tap that same summit in the photo. For skyline points, choose &ldquo;Skyline&rdquo; and tap where sky meets mountain. Skip photos without a clear view.</p>
+    <canvas id="strip"></canvas>
+    <div class="bar">
+      <select id="target"></select>
+      <button id="undo">Undo</button>
+    </div>
+    <div class="stage"><canvas id="labelCanvas"></canvas></div>
+    <div class="bar">
+      <button id="labelPrev">&#9664;</button>
+      <button id="labelNext">&#9654;</button>
+      <span id="progress"></span>
+      <button id="export">Save labels file</button>
+    </div>
+  </section>
+  <section id="about" class="tab">
+    <h2>What you are seeing</h2>
+    <p>TrailGuard works out where a hiking photo was pointing by matching its mountain skyline to a 3D terrain model of the Alps. It then draws the official Swiss hiking trails and summit names where they should appear, hiding anything behind a ridge.</p>
+    <p>Trail colours show the official route category. They are not a measurement of danger. Do not use this for navigation or safety decisions.</p>
+    <p class="credit">Photos: Mapillary contributors, CC BY-SA 4.0. Trails and map: swisstopo. Terrain: Copernicus DEM, &copy; DLR e.V. and Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA. Summit names: &copy; OpenStreetMap contributors.</p>
+  </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data/index.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

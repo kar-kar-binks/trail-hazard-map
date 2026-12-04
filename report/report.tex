@@ -18,7 +18,7 @@
 
 \begin{document}
 
-\title{CSCI 1430 Final Project Report:\\Does 3D Help? Judging Hiking-Trail Difficulty from\\Our Own Reconstructions of Mapillary Photos}
+\title{CSCI 1430 Final Project Report:\\Seeing the Trail or Seeing the Place? Hiking-Trail Category\\from Mapillary Photos and Our Own 3D Reconstruction}
 
 \author{
   \emph{Team Trail Guard}: Mingxin (Bowen) Liu, Kartik Shrivastava, Noah Kaufman\\
@@ -29,16 +29,16 @@
 \maketitle
 
 \begin{abstract}
-Swiss hiking trails are signed by category, and we ask whether the category of a trail can be read from ground-level photos, and whether reconstructing the ground in 3D helps compared with looking at appearance. We implement feature detection and matching, robust two-view geometry, incremental structure-from-motion with bundle adjustment, and plane-sweep stereo ourselves, derive ten ground-shape features, and compare them with texture and DINOv2 features on held-out photo sequences. Dense depth is recovered for \geometryPhotos{} of \usableImages{} usable photos. Geometry alone gives the highest balanced accuracy, but with \evalPhotos{} photos the confidence intervals overlap and we cannot conclude that it is better. We document where the reconstruction fails and why.
+Swiss hiking trails are signed by category, and we ask whether the category can be read from ground-level photos, and whether reconstructing the ground in 3D helps. We implement feature matching, two-view geometry, incremental structure-from-motion and plane-sweep stereo ourselves, recover ground geometry for \geometryPhotos{} of \usableImages{} photos, and compare ten shape features with texture and DINOv2 features on held-out photo sequences. DINOv2 reaches 0.91 balanced accuracy and our geometry 0.59. However, altitude alone, with no photo, reaches 0.84, and every sequence contains a single category. We therefore cannot show that the images tell us about the walking surface rather than about the place. Slope measured from our reconstructions is also no better than assuming flat ground. We report these negative results, and an error in our original labels that we found and corrected.
 \end{abstract}
 
 \section{Introduction}
 
 A photograph shows colour and texture well, but what makes a path hard to walk is largely shape: how it slopes, how uneven it is, how wide it is, and what rises or drops beside it. Our hypothesis is that features measured on a 3D reconstruction of the ground add information about trail difficulty that single-image appearance features miss.
 
-We study the Mattertal valley. Photos come from Mapillary~\cite{mapillary}, each matched to a mapped trail and labelled with its category: \emph{Wanderweg} (easy hiking, yellow signs) or \emph{Bergwanderweg} (mountain hiking, white--red--white). The label is a property of the whole route. It is not a measure of danger at the photographed spot, and we make no safety claim.
+We study the area of the Mattertal valley in Switzerland, including some photos from the neighbouring Saas valley and Simplon side. Photos come from Mapillary~\cite{mapillary} and the trail categories from the swisstopo hiking-trail dataset~\cite{swisstopo}: \emph{Wanderweg} (easy hiking, yellow signs) against \emph{Bergwanderweg} or \emph{Alpinwanderweg} (mountain and alpine routes). The label is a property of the whole route. It is not a measure of danger at the photographed spot, and we make no safety claim.
 
-The data are hard. The photos have no calibration, were taken while walking, are often far apart, and frequently show distant mountains that carry many features but no usable parallax. Of \labelledRows{} labelled photos, only \usableImages{} had been downloaded as real images; the remaining files were a login placeholder, which our loader rejects.
+\textbf{A correction to our labels.} Our first matched table had wrong latitudes: against Mapillary's own positions the median error was 761\,m, while mirroring each latitude inside its zoom-14 map tile reduced it to 1.5\,m. A flipped tile coordinate is the likely cause, but we could not confirm it. We discarded all earlier results and re-matched every photo using Mapillary's computed position, keeping photos within 10\,m of an official trail with no trail of the other class within a further 5\,m. This keeps \usableImages{} of 1069 photos. Only about 60\% of the new labels agree with the old ones.
 
 \section{Related Work}
 
@@ -50,9 +50,9 @@ All stages run from one configuration file and one command. NumPy and SciPy prov
 
 \subsection{Features and two-view geometry}
 
-Corners are detected at four scales spaced by $\sqrt2$, refined to sub-pixel accuracy, and assigned a dominant gradient orientation. Each gets a rotated $4\times4\times8$ histogram descriptor with trilinear binning, normalised, clipped at 0.2 and normalised again. Matches must pass a ratio test (0.9) and be mutual nearest neighbours.
+Corners are detected at four scales spaced by $\sqrt2$, refined to sub-pixel accuracy, and assigned a dominant gradient orientation. Each gets a rotated $4\times4\times8$ histogram descriptor with trilinear binning, followed by the square-root normalisation of RootSIFT~\cite{arandjelovic2012}. Matches must pass a ratio test (0.85) and be mutual nearest neighbours.
 
-With no calibration we assume a pinhole camera with focal length $0.85\times$ image width. For normalised points $\mathbf x,\mathbf x'$ the essential matrix satisfies $\mathbf x'^\top E\,\mathbf x=0$. We score hypotheses by the truncated Sampson error
+We use the focal length and two radial distortion coefficients that Mapillary supplies for each photo. For normalised points $\mathbf x,\mathbf x'$ the essential matrix satisfies $\mathbf x'^\top E\,\mathbf x=0$. We score hypotheses by the truncated Sampson error
 \begin{equation}
 C(E)=\sum_i \min\!\Big(\tfrac{(\mathbf x_i'^\top E\mathbf x_i)^2}{\|(E\mathbf x_i)_{12}\|^2+\|(E^\top\mathbf x_i')_{12}\|^2},\,\tau^2\Big),
 \end{equation}
@@ -60,7 +60,7 @@ re-fit on the inliers of each new best model, and stop adaptively. Of the four d
 
 \subsection{Incremental structure-from-motion}
 
-Reconstruction starts from the pair maximising inliers $\times$ parallax. Further cameras are added by a direct linear transform inside RANSAC, refined by Gauss--Newton, and new points are triangulated. Bundle adjustment minimises a Huber reprojection loss with Levenberg--Marquardt, eliminating points with the Schur complement so that only a small camera system is solved. GPS never enters pose estimation. It only restricts which photos are paired (within 60\,m) and serves as a check.
+Each photo is paired with its eight nearest neighbours within 60\,m. Reconstruction tries several starting pairs, preferring many inliers and large parallax. Further cameras are added by a direct linear transform inside RANSAC, refined by Gauss--Newton, and new points are triangulated. Bundle adjustment minimises a Huber reprojection loss with Levenberg--Marquardt, eliminating points with a sparse Schur complement. Positions never enter pose estimation. They only choose which photos are paired and serve as a check.
 
 \subsection{Plane-sweep stereo and ground analysis}
 
@@ -76,9 +76,15 @@ A RANSAC plane (tilt at most $45^\circ$) is then fitted to the lower half of the
 
 DINOv2 gives a class token and a grid of patch tokens. We compare (i) the whole image, (ii) patches pooled separately inside and outside the lower half, and (iii) patches pooled inside and outside the \emph{reconstructed ground mask}, so that 3D decides where appearance is read. The classifier is our own L2-regularised logistic regression, solved by damped Newton steps with class-balanced weights and train-fold standardisation. In fused models each feature block is scaled by $1/\sqrt{\text{dimension}}$ so that ten geometric features are not drowned by hundreds of network features.
 
+\subsection{Slope and path measurement}
+
+Using the camera orientation that Mapillary computes, we find gravity, refit the ground in each point cloud and read its slope. Assuming a camera height of 1.5\,m, we also estimate path width (from a colour-grown region), roughness and drop-offs. The reference slope comes from the swisstopo elevation service over the 12\,m ahead of the camera. Width, roughness and drop-offs have no reference and are \emph{not validated}. An interactive map shows each photo's measurements and point cloud.
+
 \subsection{Evaluation protocol}
 
-Folds (five) never split a photo sequence. We report balanced accuracy, precision, recall and F1 for the mountain class, a 95\% bootstrap interval over sequences, and the mean over 20 different fold assignments. All methods in one table use the same photos. The regularisation strength was fixed in advance and not tuned. Reconstruction settings were chosen by how many cameras registered, never by classification score.
+Folds (five) never split a photo sequence. We report balanced accuracy, precision, recall and F1 for the mountain class, a 95\% bootstrap interval over sequences, and the mean over 20 different fold assignments. All methods in one table use the same photos. The regularisation strength was fixed in advance and not tuned.
+
+Sequence folds do not stop a model from learning places, so we add two controls. The first gives the classifier no image, only the altitude or the map position. The second removes every training photo within 100, 250 or 500\,m of any test photo.
 
 \section{Results}
 
@@ -93,53 +99,63 @@ Synthetic unit tests with known ground truth require the two-view estimator to r
 \label{fig:depth}
 \end{figure*}
 
-On real photos, \sfmStarted{} of \sfmTried{} sequences with at least three photos could be initialised, registering \sfmCameras{} of \sfmViews{} cameras with a median reprojection error of \sfmReproj{} pixels (Table~\ref{tab:sfm}). Only \sfmThreePlus{} sequences grew beyond two cameras. Plane-sweep geometry succeeded for \geometryPhotos{} photos, with a median \depthCoverage\% of pixels passing the photometric test and \consistentCoverage\% also passing left--right consistency (median parallax $\medianParallax^\circ$). Figure~\ref{fig:depth} shows an example and Figure~\ref{fig:novel} renders depth from new viewpoints.
+On real photos, \sfmStarted{} of \sfmTried{} sequences could be initialised, registering \sfmCameras{} of \sfmViews{} cameras with a median reprojection error of \sfmReproj{} pixels (Table~\ref{tab:sfm}). Plane-sweep geometry succeeded for \geometryPhotos{} photos, with a median \depthCoverage\% of pixels passing the photometric test and \consistentCoverage\% also passing left--right consistency (median parallax $\medianParallax^\circ$). Figure~\ref{fig:depth} shows an example and Figure~\ref{fig:novel} renders depth from new viewpoints.
 
 \begin{table}[t]
 \centering\scriptsize
 \setlength{\tabcolsep}{3pt}
 \resizebox{\linewidth}{!}{\input{generated/sfm.tex}}
-\caption{Our structure-from-motion per sequence. ``GPS err./spread'' is the RMS distance after similarity alignment~\cite{umeyama1991} of camera centres to GPS, next to the RMS spread of the GPS points.}
+\caption{Our structure-from-motion per sequence. ``Pos.\ err./spread'' is the RMS distance after similarity alignment~\cite{umeyama1991} of camera centres to Mapillary's computed positions, next to the RMS spread of those positions.}
 \label{tab:sfm}
 \end{table}
 
-Low reprojection error does not imply correct poses. Table~\ref{tab:colmap} compares our six largest sequences with COLMAP, run with the same fixed intrinsics. The one sequence with a real baseline and nearby structure agrees to within $1^\circ$ in rotation and $5^\circ$ in translation direction, although it offers only a single camera pair. The two large translation disagreements both have identifiable causes. In one, all three cameras share a single GPS fix: the photographer turned on the spot, so translation direction is undefined. In the other, our reconstruction registers 9 of 10 cameras, but its path misses GPS by about half of the GPS spread, and COLMAP, which registers fewer cameras and varies between runs, also fits GPS poorly. These cameras are tens of metres apart and linked largely through distant mountains (Figure~\ref{fig:far}). We therefore treat that sequence as a failure despite its small reprojection error.
+Low reprojection error does not imply correct poses. Table~\ref{tab:colmap} compares our six largest sequences with COLMAP, given the same fixed intrinsics. COLMAP registers far more cameras on most of them. Relative rotations agree to within $1.7^\circ$ in all five sequences with common cameras, but translation directions agree in only one ($0.6^\circ$) and differ by $30$--$79^\circ$ in the other four. Neither method fits the reference positions consistently well there, so we cannot say which is right, and we treat our translations on those sequences as unreliable. Distant mountains (Figure~\ref{fig:far}) constrain rotation but hardly translation, which is consistent with this pattern.
 
 \begin{table}[t]
 \centering\scriptsize
 \setlength{\tabcolsep}{3pt}
 \resizebox{\linewidth}{!}{\input{generated/colmap.tex}}
-\caption{Comparison with COLMAP: registered cameras, median relative rotation and translation-direction difference over common pairs, and GPS error/spread in metres.}
+\caption{Comparison with COLMAP: registered cameras, median relative rotation and translation-direction difference over common pairs, and position error/spread in metres.}
 \label{tab:colmap}
 \end{table}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{far_field.png}
-\caption{\farMatches{} matches between photos \farDistance\,m apart, mostly on distant peaks. Such points constrain rotation but hardly translation.}
+\caption{\farMatches{} matches between photos \farDistance\,m apart, mostly on distant peaks and clouds.}
 \label{fig:far}
 \end{figure}
 
-\subsection{Difficulty prediction}
+\subsection{Category prediction}
 
 \begin{table*}[t]
 \centering\small
 \input{generated/results_geometry.tex}
-\caption{Prediction on the \evalPhotos{} photos with geometry (\evalPositives{} mountain hiking, \evalSequences{} sequences), all on held-out sequences.}
+\caption{Prediction on the \evalPhotos{} photos with geometry (\evalPositives{} mountain class, \evalSequences{} sequences), all on held-out sequences.}
 \label{tab:results}
 \end{table*}
 
-Table~\ref{tab:results} is the main result. Geometry alone has the highest balanced accuracy and precision, stable across fold assignments. Appearance methods lie near 0.6, and adding geometry to DINOv2 changes little. Pooling DINOv2 on the reconstructed ground did not beat pooling on the lower half. The intervals are wide and overlap, the geometry interval barely excludes chance, and we compare seven methods without correcting for multiple comparisons. \textbf{We therefore do not claim that 3D geometry is better}; we claim only that it carries a signal worth testing on more data. On all \usableImages{} photos, where geometry is unavailable for many, the appearance methods are close to chance (Table~\ref{tab:all}).
+Table~\ref{tab:results} compares image and shape features. DINOv2 is far ahead. Our geometry alone is above chance but weak, adding it to DINOv2 does not help, and pooling DINOv2 on the reconstructed ground does not beat pooling on the lower half. We compare several methods without correcting for multiple comparisons.
 
 \begin{table}[t]
 \centering\scriptsize
 \setlength{\tabcolsep}{3pt}
 \resizebox{\linewidth}{!}{\input{generated/results_all.tex}}
-\caption{Appearance-only methods on all usable photos.}
+\caption{All \usableImages{} photos, including the two controls that see no image.}
 \label{tab:all}
 \end{table}
 
-Table~\ref{tab:features} shows what differs between classes. In this sample the easy trails have wider fitted ground and more structure both above and below it, plausibly because many easy-trail photos are in villages, with walls, buildings and terraces. That is a reminder that the features may be reading setting more than walking surface.
+\textbf{The controls change the reading.} Altitude alone and position alone are nearly as good as the images (Table~\ref{tab:all}). Median altitude is about 1800\,m for easy-trail photos and 2660\,m for mountain-trail photos. When nearby training photos are removed (Table~\ref{tab:buffer}), DINOv2 falls from 0.91 to 0.83 and no longer exceeds altitude. The intervals overlap throughout. DINOv2 may well be reading village, forest and above-treeline scenery, which follows altitude. We \textbf{do not claim} that any method judges the difficulty of the walking surface.
+
+\begin{table}[t]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{generated/buffer.tex}}
+\caption{Balanced accuracy when training photos within the given distance of any test photo are removed.}
+\label{tab:buffer}
+\end{table}
+
+Table~\ref{tab:features} shows which shape features differ between classes. The differences are small except for fitted ground width and the fraction of points well below the plane, and these may also reflect setting more than surface.
 
 \begin{table}[t]
 \centering\scriptsize
@@ -148,9 +164,21 @@ Table~\ref{tab:features} shows what differs between classes. In this sample the 
 \label{tab:features}
 \end{table}
 
+\subsection{Slope}
+
+\begin{table}[t]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{generated/slope.tex}}
+\caption{Slope against the swisstopo reference on \slopePhotos{} photos from \slopeSequences{} sequences.}
+\label{tab:slope}
+\end{table}
+
+Slope from our reconstructions does not work (Table~\ref{tab:slope}): every variant has a larger median error than always answering ``flat'', and correlations are near zero. We tried two alternatives in separate experiments that are not part of the one-command pipeline. Camera motion between photos, with gravity from our own vertical vanishing point, looked good on two development walks but gave a median error of $1.8^\circ$ against $1.3^\circ$ for ``flat'' on its single held-out test (84 pairs, 10 walks). Ridge regression on DINOv2 features gave $8.0^\circ$ against $7.9^\circ$ for guessing the training median (1027 photos, 35 walks). These experiments use different references, so their errors are not comparable with each other or with Table~\ref{tab:slope}. We did not independently check the accuracy of the reference slopes.
+
 \subsection{Cost}
 
-On an Apple M3 laptop with 8\,GB of memory, structure-from-motion takes about two minutes, dense geometry for all photos about four, DINOv2 features about half a minute after model download, and training and evaluation under half a minute.
+On an Apple M3 laptop with 8\,GB of memory a full run takes about 70 minutes, of which dense geometry is about 30 and our structure-from-motion and the COLMAP comparison about 25.
 
 \begin{figure}[t]
 \centering
@@ -161,17 +189,17 @@ On an Apple M3 laptop with 8\,GB of memory, structure-from-motion takes about tw
 
 \subsection{Technical Discussion}
 
-\textbf{Data limits the geometry more than the algorithms do.} COLMAP also registers only a few cameras per sequence on these photos. The full Mattertal set has a median spacing near 1.3\,m, while our usable subset is sparse and uneven, so downloading it is the most valuable next step.
+\textbf{The task is confounded.} All \usableSequences{} sequences contain a single category, and category follows altitude. With only 8 mountain-class sequences, intervals are wide. A fair test needs both categories photographed at the same places and heights.
 
-\textbf{Confounds.} \evalSequences{} sequences are evaluated and all but one contain a single class. Grouped folds stop a sequence from appearing on both sides, but a model can still learn camera, weather or neighbourhood rather than difficulty.
+\textbf{Check the data first.} Our largest error was not in an algorithm but in a coordinate column that we had trusted. Plotting photos on a map, or comparing with the source positions, would have caught it at the start.
 
-\textbf{Approximations.} The focal length is guessed and lens distortion ignored. When we first let COLMAP refine focal length, it moved noticeably from our value. Depth uses only one source view, ``up'' is assumed to be roughly the image vertical, and the plane model cannot separate a path from an equally flat bank.
+\textbf{Approximations.} Depth uses only one source view, and the plane model cannot separate a path from an equally flat bank (Figure~\ref{fig:depth}). The positions we compare against are Mapillary's own estimates, not surveyed ground truth.
 
-\textbf{What we would do next.} Fetch full-resolution images with camera parameters; use several source views in the sweep; detect rotation-only pairs explicitly; segment the path before fitting ground; and repeat the comparison with enough sequences of both classes from the same places.
+\textbf{What we would do next.} Collect both categories from matched altitudes; use several source views in the sweep; detect rotation-only pairs; segment the path before fitting ground; and check slope against a finer elevation model at verified positions.
 
 \section{Conclusion}
 
-We built a reconstruction pipeline from corners to dense depth and used it to ask whether shape helps judge trail difficulty. It produces convincing depth on many walking sequences and a suggestive but inconclusive advantage for geometric features. The most instructive failures were reconstructions that looked precise by reprojection error yet were wrong, caught only by comparing with GPS.
+We built a reconstruction pipeline from corners to dense depth and used it to ask whether shape helps judge trail category. It produces convincing depth on many photos, but its shape features classify poorly and its slope estimates fail. A strong appearance score turned out to be matched by altitude alone. The useful lesson is methodological: controls that see no image, and checks against an outside source, changed what we could honestly claim.
 
 {\small
 \bibliographystyle{ieee}
@@ -181,7 +209,7 @@ We built a reconstruction pipeline from corners to dense depth and used it to as
 \clearpage
 \section*{Social Impact}
 
-\textbf{Difficulty is not safety.} A tool that colours trails green invites the reading ``safe''. Our labels are route categories, our accuracy is far from reliable, and weather, snow, rockfall, fitness and daylight are invisible to the method. A wrong ``easy'' could send an unprepared walker onto terrain they cannot handle. The output should never be shown to hikers as advice; at most it could help a trail maintainer decide which segments deserve a human look.
+\textbf{Difficulty is not safety.} A tool that colours trails green invites the reading ``safe''. Our labels are route categories, our accuracy largely mirrors altitude, and weather, snow, rockfall, fitness and daylight are invisible to the method. A wrong ``easy'' could send an unprepared walker onto terrain they cannot handle. The output should never be shown to hikers as advice; at most it could help a trail maintainer decide which segments deserve a human look.
 
 \textbf{Uneven coverage.} Street-level imagery is contributed where and when people choose to walk, mostly popular places in good weather. A model trained on it would be least reliable on remote paths, where mistakes matter most, and under conditions such as ice or fog that it has never seen.
 
@@ -196,12 +224,12 @@ We built a reconstruction pipeline from corners to dense depth and used it to as
 
 \subsection*{Team contributions}
 \begin{description}
-\item[Mingxin (Bowen) Liu] Built the ground-truth dataset by matching Mapillary photos to Swiss hiking trails with difficulty labels, added quality-control filtering, thumbnails and image URLs, and produced an example figure of matched photos.
+\item[Mingxin (Bowen) Liu] Built the original dataset of Mapillary photos matched to Swiss hiking trails, added quality-control filtering, thumbnails and image URLs, and produced an example figure of matched photos. The final pipeline uses this photo set with positions and labels re-derived.
 \item[Kartik Shrivastava] Set up the repository and early prototypes, redirected the project to 3D reconstruction after feedback on complexity, and directed the AI coding assistant that wrote the current pipeline.
 \item[Noah Kaufman] Collected Sentinel-2 imagery and GPS trail coordinates for a Yosemite Half Dome study site, which the final direction does not use.
 \end{description}
 
 \subsection*{Use of AI tools}
-The code in this repository and the first draft of this report were written by Claude (Anthropic), an AI coding assistant, working from our direction. The algorithms follow the publications cited above. \textbf{[TEAM: state here what you reviewed, changed and verified yourselves.]}
+The code in this repository and the first draft of this report were written by Claude (Anthropic), an AI coding assistant, working from our direction. It also found the latitude error and wrote the re-matching step. The algorithms follow the publications cited above. \textbf{[TEAM: state here what you reviewed, changed and verified yourselves.]}
 
 \end{document}
