@@ -1,0 +1,96 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+% CSCI 1430 Written Question Template
+%
+% This is a LaTeX document. LaTeX is a markup language for producing documents.
+% Your task is to answer the questions by filling out this document, then to
+% compile this into a PDF document.
+%
+% TO COMPILE:
+% > pdflatex thisfile.tex
+
+% If you do not have LaTeX, your options are:
+% - VSCode extension: https://marketplace.visualstudio.com/items?itemName=James-Yu.latex-workshop
+% - Online Tool: https://www.overleaf.com/ - most LaTeX packages are pre-installed here (e.g., \usepackage{}).
+% - Personal laptops (all common OS): http://www.latex-project.org/get/ 
+%
+% If you need help with LaTeX, please come to office hours.
+% Or, there is plenty of help online:
+% https://en.wikibooks.org/wiki/LaTeX
+%
+% Good luck!
+% The CSCI 1430 staff
+%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+% How to include two graphics on the same line:
+% 
+% \includegraphics[width=0.49\linewidth]{yourgraphic1.png}
+% \includegraphics[width=0.49\linewidth]{yourgraphic2.png}
+%
+% How to include equations:
+%
+% \begin{equation}
+% y = mx+c
+% \end{equation}
+% 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[11pt]{article}
+
+\usepackage[english]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[colorlinks = true,
+            linkcolor = blue,
+            urlcolor  = blue]{hyperref}
+\usepackage[a4paper,margin=1.5in]{geometry}
+\usepackage{stackengine,graphicx}
+\usepackage{fancyhdr}
+\setlength{\headheight}{15pt}
+\usepackage{microtype}
+\usepackage{times}
+\usepackage{booktabs}
+
+% From https://ctan.org/pkg/matlab-prettifier
+\usepackage[numbered,framed]{matlab-prettifier}
+
+\frenchspacing
+\setlength{\parindent}{0cm} % Default is 15pt.
+\setlength{\parskip}{0.3cm plus1mm minus1mm}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Final Project Progress Report}
+\rhead{CSCI 1430}
+\rfoot{\thepage}
+
+\date{}
+
+\title{\vspace{-1cm}Final Project Progress Report}
+
+\begin{document}
+\maketitle
+\vspace{-1cm}
+\thispagestyle{fancy}
+
+\textbf{Team name: \emph{Trail Guard}}\\
+\textbf{TA name: \emph{Demi Le}}\\
+\textbf{Mentor meeting date: \emph{November 19, 2026}}
+
+\section*{Project status}
+
+\textbf{Trail difficulty from 3D reconstruction.} We reconstruct Swiss (Mattertal) hiking trails in 3D from Mapillary photos using our own structure-from-motion and plane-sweep stereo, and test whether 3D ground geometry predicts the trail category (easy hiking vs.\ mountain hiking) better than appearance alone. We changed direction after feedback that the earlier plan was not complex or vision-heavy enough.
+
+A first end-to-end version runs. Only 123 of the 1069 matched photos downloaded as real images, and 56 of those have usable ground geometry. On held-out sequences, geometry alone has the highest balanced accuracy (0.68, 95\% interval 0.51--0.81) against 0.61 for DINOv2 image features, but the intervals overlap widely, so we cannot yet claim a difference.
+
+\section*{Team contributions}
+
+\begin{description}
+\item[Mingxin (Bowen) Liu] Mingxin built the ground-truth dataset by matching 1069 Mapillary photos in the Mattertal region to Swiss hiking trails, each labelled with its trail category. Mingxin added quality-control filtering, photo thumbnails and image URL columns to the matched table. Mingxin also produced an example figure showing matched photos on the map. This table is the data and the labels that the current pipeline uses.
+
+\item[Kartik Shrivastava] Kartik set up the repository and early demo prototypes, then redirected the project to 3D trail reconstruction after the complexity feedback. Kartik directed an AI coding assistant (Claude Code), which wrote the current code: feature matching, two-view pose estimation, bundle adjustment, plane-sweep stereo, ground analysis, DINOv2 fusion and the evaluation. These runs produced the results above, with COLMAP and GPS used as outside checks on the camera poses. Next, Kartik plans to review and verify that code, download the full-resolution photo set and rerun the experiments.
+
+\item[Noah Kaufman] Noah collected data for a Yosemite Half Dome study site. This consisted of Sentinel-2 satellite imagery for two dates and GPS coordinates along the trail. The data is not used in the new direction, which relies on ground-level photo sequences.
+\end{description}
+
+\end{document}

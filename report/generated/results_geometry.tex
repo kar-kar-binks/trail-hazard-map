@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrrr}
+\toprule
+Method & Bal.\ acc.\ [95\% CI] & 20 splits & Prec. & Recall & F1 \\
+\midrule
+majority class & 0.50 [0.50, 0.50] & 0.50 $\pm$ 0.00 & 0.62 & 1.00 & 0.77 \\
+texture (LBP, colour, gradients) & 0.60 [0.43, 0.81] & 0.59 $\pm$ 0.03 & 0.71 & 0.69 & 0.70 \\
+DINOv2 whole image & 0.61 [0.38, 0.89] & 0.59 $\pm$ 0.04 & 0.72 & 0.66 & 0.69 \\
+DINOv2 lower-half pooled & 0.61 [0.39, 0.87] & 0.60 $\pm$ 0.03 & 0.72 & 0.66 & 0.69 \\
+DINOv2 pooled on 3D ground & 0.59 [0.36, 0.84] & 0.58 $\pm$ 0.03 & 0.70 & 0.60 & 0.65 \\
+3D geometry only & 0.68 [0.51, 0.81] & 0.69 $\pm$ 0.02 & 0.83 & 0.54 & 0.66 \\
+DINOv2 whole image + 3D geometry & 0.60 [0.41, 0.86] & 0.60 $\pm$ 0.03 & 0.73 & 0.54 & 0.62 \\
+DINOv2 3D ground + 3D geometry & 0.63 [0.44, 0.84] & 0.62 $\pm$ 0.02 & 0.75 & 0.60 & 0.67 \\
+\bottomrule
+\end{tabular}
