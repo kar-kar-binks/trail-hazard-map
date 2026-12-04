@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trail Guard: Mattertal trails in 3D</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+html,body{margin:0;height:100%;font:14px system-ui,sans-serif;background:#0f1216;color:#e8eaed}
+main{display:grid;grid-template-columns:1fr 480px;grid-template-rows:auto 1fr;height:100%}
+header{grid-column:1/3;display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#171c22}
+header b{font-size:17px}
+#map{height:100%;min-height:360px}
+aside{overflow:auto;padding:12px;background:#12161b}
+img{width:100%;border-radius:8px;display:block}
+#view{width:100%;aspect-ratio:4/3;background:#07090b;border-radius:8px;cursor:grab;touch-action:none;display:block}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+td{padding:3px 0;border-bottom:1px solid #252c34}
+td:last-child{text-align:right}
+button,select{background:#252c34;color:inherit;border:1px solid #39424d;border-radius:6px;padding:5px 10px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 5px 0 10px;vertical-align:-1px}
+small{color:#9aa4af}
+@media(max-width:900px){main{display:block;height:auto}#map{height:420px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<b>Trail Guard</b>
+<label>Colour by <select id="mode">
+<option value="label">mapped trail category</option>
+<option value="geometry">prediction from 3D shape</option>
+<option value="appearance">prediction from appearance</option>
+<option value="correct">was the 3D prediction right?</option>
+</select></label>
+<label><input type="checkbox" id="only"> only photos with 3D</label>
+<span id="legend"></span>
+<small>Route categories, not a measure of danger or safety.</small>
+</header>
+<div id="map"></div>
+<aside>
+<div id="empty">Click a point on the map.</div>
+<div id="detail" hidden>
+<img id="photo" alt="trail photo">
+<p id="verdict"></p>
+<canvas id="view" width="912" height="684"></canvas>
+<p><button id="spin">Pause spin</button> <button id="paint">Highlight ground</button> <small>Drag to rotate, scroll to zoom.</small></p>
+<table id="table"></table>
+</div>
+<p><small>Photos: Mapillary contributors, CC BY-SA 4.0. Map: swisstopo.</small></p>
+</aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script>
+const NAMES = ["easy hiking", "mountain hiking"];
+const COLOURS = ["#1f9e57", "#e4572e"];
+const GREY = "#8a929b";
+const el = id => document.getElementById(id);
+const map = L.map("map", {preferCanvas: true, fadeAnimation: false});
+L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", {maxZoom: 18, attribution: "&copy; swisstopo"}).addTo(map);
+L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-wanderwege/default/current/3857/{z}/{x}/{y}.png", {maxZoom: 18, opacity: .8}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let cloud = null, yaw = 0, pitch = 0, zoom = 1, spinning = true, painted = false, selected = null, dragging = null, clock = 0;
+
+function colour(p) {
+  const mode = el("mode").value;
+  if (mode === "label") return COLOURS[p.label];
+  if (mode === "correct") return p.geometry === null ? GREY : (p.geometry === p.label ? "#3b82f6" : "#f5c542");
+  return p[mode] === null ? GREY : COLOURS[p[mode]];
+}
+
+function draw() {
+  layer.clearLayers();
+  PHOTOS.forEach(p => {
+    if (el("only").checked && !p.cloud) return;
+    L.circleMarker([p.lat, p.lon], {radius: p === selected ? 10 : 5, weight: p === selected ? 3 : 1, color: p === selected ? "#000" : "#fff", fillColor: colour(p), fillOpacity: .95}).on("click", () => pick(p)).addTo(layer);
+  });
+  const item = (c, t) => `<span class="dot" style="background:${c}"></span>${t}`;
+  el("legend").innerHTML = el("mode").value === "correct"
+    ? item("#3b82f6", "right") + item("#f5c542", "wrong") + item(GREY, "no 3D")
+    : item(COLOURS[0], NAMES[0]) + item(COLOURS[1], NAMES[1]) + (el("mode").value === "label" ? "" : item(GREY, "no prediction"));
+}
+
+function bytes(text) {
+  return Uint8Array.from(atob(text), c => c.charCodeAt(0));
+}
+
+window.receiveCloud = (id, data) => {
+  if (!selected || selected.id !== id) return;
+  const raw = bytes(data.xyz);
+  const xyz = new Int16Array(raw.buffer);
+  const depths = [];
+  for (let i = 2; i < xyz.length; i += 3) depths.push(xyz[i]);
+  depths.sort((a, b) => a - b);
+  cloud = {xyz, rgb: bytes(data.rgb), ground: bytes(data.ground), pivot: depths[depths.length >> 1]};
+};
+
+function pick(p) {
+  selected = p;
+  cloud = null;
+  yaw = 0;
+  pitch = 0;
+  zoom = 1;
+  el("empty").hidden = true;
+  el("detail").hidden = false;
+  el("photo").src = `photos/${p.id}.jpg`;
+  const say = v => v === null ? "no prediction" : NAMES[v];
+  el("verdict").innerHTML = `Mapped as <b>${NAMES[p.label]}</b>.<br>3D shape predicts: <b>${say(p.geometry)}</b>.<br>Appearance predicts: <b>${say(p.appearance)}</b>.` + (p.cloud ? "" : "<br><small>No usable 3D reconstruction for this photo.</small>");
+  el("view").hidden = !p.cloud;
+  el("table").innerHTML = p.features ? Object.entries(p.features).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") : "";
+  if (p.cloud) {
+    const s = document.createElement("script");
+    s.src = `clouds/${p.id}.js`;
+    s.onload = () => s.remove();
+    document.body.appendChild(s);
+  }
+  draw();
+}
+
+function render() {
+  const canvas = el("view"), g = canvas.getContext("2d");
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  if (cloud) {
+    if (spinning && !dragging) {
+      clock += .015;
+      yaw = .45 * Math.sin(clock);
+    }
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const f = canvas.width * .82 * zoom, points = [];
+    for (let i = 0; i < cloud.ground.length; i++) {
+      const x = cloud.xyz[3 * i], y = cloud.xyz[3 * i + 1], z = cloud.xyz[3 * i + 2] - cloud.pivot;
+      const x1 = cy * x + sy * z, z1 = -sy * x + cy * z;
+      const y2 = cp * y - sp * z1, z2 = sp * y + cp * z1 + cloud.pivot;
+      if (z2 > 5) points.push([z2, canvas.width / 2 + f * x1 / z2, canvas.height / 2 + f * y2 / z2, i]);
+    }
+    points.sort((a, b) => b[0] - a[0]);
+    for (const [z, u, v, i] of points) {
+      g.fillStyle = painted && cloud.ground[i] ? "#35e07a" : `rgb(${cloud.rgb[3 * i]},${cloud.rgb[3 * i + 1]},${cloud.rgb[3 * i + 2]})`;
+      const size = Math.min(18, Math.max(4, f * cloud.pivot / z / 85));
+      g.fillRect(u - size / 2, v - size / 2, size, size);
+    }
+  }
+  requestAnimationFrame(render);
+}
+
+el("mode").onchange = draw;
+el("only").onchange = draw;
+el("spin").onclick = () => { spinning = !spinning; el("spin").textContent = spinning ? "Pause spin" : "Spin"; };
+el("paint").onclick = () => { painted = !painted; el("paint").textContent = painted ? "Show photo colours" : "Highlight ground"; };
+el("view").onpointerdown = e => { dragging = [e.clientX, e.clientY]; el("view").setPointerCapture(e.pointerId); };
+el("view").onpointerup = () => { dragging = null; };
+el("view").onpointermove = e => {
+  if (!dragging) return;
+  yaw += (e.clientX - dragging[0]) * .006;
+  pitch = Math.max(-1.2, Math.min(1.2, pitch - (e.clientY - dragging[1]) * .006));
+  dragging = [e.clientX, e.clientY];
+  spinning = false;
+  el("spin").textContent = "Spin";
+};
+el("view").onwheel = e => { e.preventDefault(); zoom = Math.max(.3, Math.min(5, zoom * (e.deltaY > 0 ? .92 : 1.08))); };
+
+map.fitBounds(PHOTOS.map(p => [p.lat, p.lon]), {padding: [30, 30]});
+draw();
+render();
+const wanted = new URLSearchParams(location.search).get("photo");
+const first = PHOTOS.find(p => p.id === wanted);
+if (first) {
+  pick(first);
+  map.setView([first.lat, first.lon], 15);
+}
+</script>
+</body>
+</html>
