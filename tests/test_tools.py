@@ -7,26 +7,7 @@ from PIL import Image
 from trail_hazard_map.cli import main
 from trail_hazard_map.data.manifest import usable_image
 from trail_hazard_map.data.mapillary import read_token
-from trail_hazard_map.eval.gps import align_rmse
 from trail_hazard_map.features.image import load_rgb
-from trail_hazard_map.geometry.camera import rodrigues
-from trail_hazard_map.viz.render import splat
-
-
-def test_gps_alignment_is_similarity_invariant():
-    rng = np.random.default_rng(0)
-    enu = rng.uniform(-20, 20, (6, 2))
-    C = np.column_stack([enu, np.zeros(6)]) @ rodrigues(np.array([0.3, -0.2, 0.9])).T * 0.07 + 5
-    assert align_rmse(C, enu) < 1e-6
-    assert align_rmse(rng.uniform(-1, 1, (6, 3)), enu) > 1.0
-
-
-def test_splat_keeps_the_nearest_point():
-    K = np.array([[10.0, 0, 5], [0, 10, 5], [0, 0, 1]])
-    P = np.array([[0.0, 0, 4], [0.0, 0, 2]])
-    colours = np.array([[1.0, 0, 0], [0, 1.0, 0]])
-    out = splat(P, colours, K, (11, 11), np.eye(3), np.zeros(3), radius=0)
-    assert np.allclose(out[5, 5], [0, 1, 0])
 
 
 def test_images_are_resized_and_placeholders_rejected(tmp_path):

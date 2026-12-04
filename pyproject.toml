@@ -18,4 +18,4 @@ trail-hazard-map = "trail_hazard_map.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-trail_hazard_map = ["viz/*.html"]
+trail_hazard_map = ["viz/web/*"]

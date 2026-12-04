@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.spatial import cKDTree
 
 
 class Logistic:
@@ -62,12 +63,20 @@ def grouped_folds(groups, labels, k, rng):
     return np.array([assign[g] for g in groups])
 
 
-def cross_validate(blocks, y, folds, l2):
+def training_mask(folds, fold, positions=None, buffer=0.0):
+    train = folds != fold
+    if buffer > 0:
+        distance, _ = cKDTree(positions[folds == fold]).query(positions)
+        train = train & (distance > buffer)
+    return train
+
+
+def cross_validate(blocks, y, folds, l2, positions=None, buffer=0.0):
     X = np.concatenate(blocks, 1)
     scale = block_scales([b.shape[1] for b in blocks])
     out = np.zeros(len(y))
     for f in np.unique(folds):
-        train, test = folds != f, folds == f
+        train, test = training_mask(folds, f, positions, buffer), folds == f
         model = Logistic(l2)
         model.block = scale
         out[test] = model.fit(X[train], y[train]).proba(X[test])

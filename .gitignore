@@ -15,3 +15,6 @@ data/full/
 *.brf
 *.synctex.gz
 .env
+data/trails/
+data/dem/
+data/peaks.csv

@@ -2,7 +2,7 @@
 
 ![Input photos beside their reconstructed depth, viewed from moving viewpoints](assets/demo.gif)
 
-**Does 3D help judge how difficult a hiking trail is?** We reconstruct Swiss (Mattertal) trails from Mapillary photos with our own computer-vision code, measure the shape of the ground, and compare that with appearance features for telling *easy hiking* from *mountain hiking* on photo sequences the classifier has not seen.
+**Seeing the trail, or seeing the place?** We reconstruct Swiss trails (mainly in the Mattertal region) from Mapillary photos with our own computer-vision code, measure the shape of the ground, and test whether shape or appearance can tell *easy hiking* from *mountain hiking* on photo sequences the classifier has not seen.
 
 CSCI 1430 final project: Mingxin (Bowen) Liu, Kartik Shrivastava, Noah Kaufman.
 
@@ -18,7 +18,9 @@ The labels are route categories, not measured danger. Nothing here is safety adv
 | Incremental structure-from-motion | `geometry/sfm.py` |
 | Plane-sweep stereo, ground plane, shape features | `geometry/planesweep.py`, `geometry/ground.py` |
 | 3D-guided pooling of DINOv2 patches, logistic regression, grouped evaluation | `learning/` |
-| COLMAP and GPS checks, point renderer, 3D viewer, report tables | `eval/`, `viz/` |
+| Matching photos to official trails | `data/match.py`, `data/trails.py` |
+| Slope, width, roughness and drop-off from point clouds | `measure/` |
+| COLMAP and position checks, point renderer, interactive map, report tables | `eval/`, `viz/` |
 
 Third-party: NumPy and SciPy (linear algebra, filtering), Pillow and Matplotlib (images, figures), PyTorch and Transformers (frozen DINOv2-small only). COLMAP is used only for comparison.
 
@@ -26,48 +28,47 @@ Third-party: NumPy and SciPy (linear algebra, filtering), Pillow and Matplotlib 
 
 ```bash
 uv sync --extra dev
+.venv/bin/trail-hazard-map fetch
 .venv/bin/trail-hazard-map all
 .venv/bin/python -m pytest -q
 ```
 
-`all` runs `audit`, `sfm`, `colmap`, `geometry`, `appearance`, `train`, `demo` and then writes the report tables. Each can be run on its own. Settings live in `config.yaml`. The `colmap` stage needs the `colmap` binary on the path. The first run downloads DINOv2-small. Results go to `out/`; open `out/viewer.html` for the 3D camera and point viewer.
+`fetch` downloads the photos and needs a free Mapillary token with read permission, in a file named `.env` (ignored by git) as `MAPILLARY_TOKEN='MLY|...'`. `all` runs `audit`, `sfm`, `colmap`, `geometry`, `appearance`, `train`, `demo`, `measure` and `app`, then writes the report tables. Each stage can be run on its own. Settings live in `config.yaml`. The `colmap` stage needs the `colmap` binary on the path.
 
-On an Apple M3 with 8 GB of memory a full run takes roughly ten minutes.
+Open `out/app/index.html` for the interactive map: photos on the Swiss national map, per-photo measurements, a walk-through and a rotatable point cloud.
 
-## Results so far
-
-56 photos with ground geometry, 19 sequences, 5-fold cross-validation that never splits a sequence.
-
-| Method | Balanced accuracy [95% CI] |
-|---|---|
-| Majority class | 0.50 |
-| Texture (LBP, colour, gradients) | 0.60 [0.43, 0.81] |
-| DINOv2, whole image | 0.61 [0.38, 0.89] |
-| DINOv2, pooled on reconstructed ground | 0.59 [0.36, 0.84] |
-| **3D geometry only** | **0.68 [0.51, 0.81]** |
-| DINOv2 ground + geometry | 0.63 [0.44, 0.84] |
-
-The intervals overlap, so this does **not** show that geometry is better. It is a signal worth testing on more data.
+On an Apple M3 with 8 GB of memory a full run takes about 70 minutes.
 
 ## Data
 
-`data/photos.csv` has 1069 photos matched to mapped trails. `data/images/` holds only the 123 for which a real image was obtained. To fetch the rest at higher resolution, create a free Mapillary token and run:
+`data/photos.csv` is the original table of 1069 photos. **Its latitudes are wrong** (median error 761 m against Mapillary's positions), so its trail labels are wrong too. Do not use it for labels. `trail-hazard-map match` rebuilds `data/matched.csv` from Mapillary's positions (`data/orientation.json`) and the official swisstopo hiking-trail data (downloaded on first use, about 390 MB unpacked). It keeps 907 photos within 10 m of one trail type.
 
-Put it in a file named `.env` (ignored by git) as `MAPILLARY_TOKEN='MLY|...'`, with read permission enabled for the application.
+## Results
 
-```bash
-.venv/bin/trail-hazard-map fetch
-.venv/bin/trail-hazard-map all
-```
+907 photos, 28 sequences, 5-fold cross-validation that never splits a sequence.
 
-The download path has not been run against the live service yet. Camera parameters returned by Mapillary are saved but not yet used.
+| Method | Balanced accuracy [95% CI] | Training photos within 500 m removed |
+|---|---|---|
+| Majority class | 0.50 | |
+| Texture (LBP, colour, gradients) | 0.73 [0.57, 0.87] | 0.63 |
+| DINOv2, whole image | 0.91 [0.79, 0.98] | 0.83 |
+| **Altitude only, no image** | **0.84 [0.61, 0.97]** | **0.86** |
+| Map position only, no image | 0.85 [0.66, 0.99] | 0.77 |
+
+On the 776 photos with ground geometry, our 3D shape features alone reach 0.59 [0.53, 0.64] and add nothing to DINOv2.
+
+Every sequence has a single category and mountain trails are much higher up, so **a high score does not show that any method judges the walking surface**.
+
+Slope from our reconstructions (656 photos) has a median error of 11.9 degrees, worse than always answering "flat" (9.7).
 
 ## Known limitations
 
-- Focal length is guessed (0.85 × width) and lens distortion is ignored.
-- Many sequences register only two cameras. One that registers nine disagrees with GPS and should not be trusted.
+- Category and place are confounded; there are only 8 mountain-class sequences.
+- On four of five compared sequences our translation directions differ from COLMAP by 30 to 79 degrees.
 - The fitted "ground" is the dominant lower-half surface, which can include banks next to the path.
-- Nearly every sequence has a single label, so capture conditions are a possible confound.
+- Width, roughness and drop-offs are not validated against any reference.
+- Positions used as checks are Mapillary's estimates, not surveyed ground truth.
+- `measure/odometry.py`, `measure/vertical.py` and `measure/learned.py` hold the other slope experiments described in the report. They are not part of `all`.
 - VGGT was not run; it does not fit the development machine.
 
 ## Documents
@@ -82,6 +83,6 @@ Code in this repository carries no comments or docstrings, checked by `tools/che
 
 ## Attribution
 
-Photos and renderings derived from them: Mapillary contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Photos and renderings derived from them: Mapillary contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Trail and elevation data: Federal Office of Topography swisstopo.
 
 The code in this repository was written by Claude (Anthropic), an AI coding assistant, under the team's direction. The methods follow the publications cited in the report.
