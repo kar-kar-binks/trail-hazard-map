@@ -18,6 +18,8 @@
   <nav>
     <button data-tab="map" class="on">Map</button>
     <button data-tab="view">Photo</button>
+    <button data-tab="terrain">3D</button>
+    <button data-tab="upload">Upload</button>
     <button data-tab="label">Label</button>
     <button data-tab="about">About</button>
   </nav>
@@ -36,14 +38,52 @@
       <button data-pose="best" class="on">TrailGuard</button>
       <button data-pose="compass">Phone compass</button>
     </div>
+    <div class="bar" id="colouring">
+      <button data-colour="difficulty" class="on">Colour by difficulty</button>
+      <button data-colour="official">Official category</button>
+    </div>
     <div class="bar toggles">
+      <label><input type="checkbox" id="hazards" checked> Hazards</label>
       <label><input type="checkbox" id="trails" checked> Trails</label>
       <label><input type="checkbox" id="peaks" checked> Peaks</label>
       <label><input type="checkbox" id="ridge" checked> Horizon</label>
       <label><input type="checkbox" id="found"> Matched edge</label>
     </div>
-    <p class="legend"><i class="k0"></i> Hiking <i class="k1"></i> Mountain <i class="k2"></i> Alpine</p>
+    <p class="legend" id="legend"></p>
+    <p id="surface"></p>
+    <div class="bar"><canvas id="timeline"></canvas></div>
+    <div class="bar"><button id="to3d">Walk this trail in 3D</button></div>
     <p id="info"></p>
+  </section>
+  <section id="terrain" class="tab">
+    <canvas id="gl"></canvas>
+    <div id="names"></div>
+    <canvas id="mini" width="220" height="220"></canvas>
+    <div id="passing" hidden><canvas id="inset"></canvas><span id="insetText"></span></div>
+    <div id="hud">
+      <div class="bar">
+        <button id="walk3d">Walk the trail</button>
+        <button id="walkMine">Replay this hike</button>
+        <button id="pause">Pause</button>
+        <button id="worst">Jump to hardest spot</button>
+        <button id="recolour">Difficulty colours</button>
+      </div>
+      <p id="stats"></p>
+      <canvas id="profile"></canvas>
+      <input type="range" id="scrub" min="0" max="1000" value="0">
+      <p id="hint">Drag to turn, scroll or pinch to zoom, right-drag or two fingers to move.</p>
+    </div>
+  </section>
+  <section id="upload" class="tab">
+    <h2>Try your own photo</h2>
+    <p>Choose a hiking photo from the western Swiss Alps. TrailGuard reads its location and compass heading if the file has them, finds the camera direction from the skyline, and draws trails, summits and hazards on it. The photo stays on the computer running TrailGuard.</p>
+    <div class="bar"><label class="pick">Choose a photo<input type="file" id="file" accept="image/*" hidden></label></div>
+    <p id="status"></p>
+    <div id="where" hidden>
+      <p>This photo has no location. Enter where it was taken.</p>
+      <div class="bar"><input id="lat" inputmode="decimal" placeholder="Latitude, e.g. 46.0100"><input id="lon" inputmode="decimal" placeholder="Longitude, e.g. 7.7700"><button id="retry">Use this place</button></div>
+    </div>
+    <div class="stage"><img id="preview" alt="" hidden></div>
   </section>
   <section id="label" class="tab">
     <p class="help">Ground truth. Pick a summit in the strip, then tap that same summit in the photo. For skyline points, choose &ldquo;Skyline&rdquo; and tap where sky meets mountain. Skip photos without a clear view.</p>
@@ -63,12 +103,15 @@
   <section id="about" class="tab">
     <h2>What you are seeing</h2>
     <p>TrailGuard works out where a hiking photo was pointing by matching its mountain skyline to a 3D terrain model of the Alps. It then draws the official Swiss hiking trails and summit names where they should appear, hiding anything behind a ridge.</p>
-    <p>Trail colours show the official route category. They are not a measurement of danger. Do not use this for navigation or safety decisions.</p>
+    <p>Difficulty colours are an experimental estimate: steepness and side slope from a 30 m terrain model for the whole trail, raised where photos show rough ground, rocks, shade, snow, plants over the path or a narrow path. Hazard boxes have not been checked against hand labels.</p>
+    <p>Official colours show the route category. Neither is a safety rating. Do not use this for navigation or safety decisions.</p>
     <p class="credit">Photos: Mapillary contributors, CC BY-SA 4.0. Trails and map: swisstopo. Terrain: Copernicus DEM, &copy; DLR e.V. and Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA. Summit names: &copy; OpenStreetMap contributors.</p>
   </section>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="data/index.js"></script>
+<script src="data/regions.js"></script>
+<script src="view3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

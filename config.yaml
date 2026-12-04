@@ -81,6 +81,7 @@ peaks:
 app:
   folder: out/app
   image_width: 960
+  workers: 4
 fuse:
   reach: 3
   max_distance_m: 40.0
@@ -105,3 +106,38 @@ synthetic:
   compass_noise_deg: 10.0
 report:
   folder: report/generated
+difficulty:
+  spacing_m: 25.0
+  side_m: 30.0
+  steep_deg: [6.0, 28.0]
+  cross_deg: [18.0, 45.0]
+  steep_weight: 0.5
+  smooth: 5
+  levels: [0.25, 0.5, 0.75]
+  photo_reach_m: 25.0
+surface:
+  size: [518, 392]
+  similarity: 0.65
+  top: 0.5
+  half_width: [0.12, 0.42]
+  min_path: 0.04
+  window: 11
+  rock_ratio: 1.7
+  rock_floor: 0.35
+  rough_low: 0.15
+  rough_high: 0.65
+  shade_ratio: 0.5
+  shade_ceiling: 0.28
+  min_box: 0.0015
+  max_boxes: 6
+  snow_value: 0.8
+  snow_saturation: 0.14
+  narrow_width: 0.16
+  weights: [0.45, 0.25, 0.1, 0.1, 0.05, 0.1]
+terrain3d:
+  half_m: 6000.0
+  grid: 401
+  peaks: 40
+ground:
+  eye_m: 1.7
+  max_m: 20.0

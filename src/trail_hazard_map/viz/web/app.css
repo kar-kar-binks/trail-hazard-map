@@ -19,8 +19,34 @@ main{flex:1;min-height:0;position:relative}
 #badge.low{background:#7a4b16}
 p{max-width:1100px;margin:8px auto;padding:0 10px}
 .legend i{display:inline-block;width:18px;height:5px;margin:0 4px 3px 10px;border-radius:3px}
-.k0{background:#ffd60a}.k1{background:#ff3b30}.k2{background:#3b82f6}
 #info,.credit,.help{color:#a9bcb2;font-size:13px}
 #strip{display:block;width:100%;max-width:1100px;height:130px;margin:0 auto;touch-action:manipulation}
 #about{padding:0 6px}
 #about h2{max-width:1100px;margin:14px auto;padding:0 10px}
+@media (min-width:900px) and (orientation:landscape){
+#view.on{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:repeat(9,auto) 1fr;align-content:start;column-gap:6px}
+#view .stage{grid-column:1;grid-row:1/-1;max-width:none;width:100%;padding:10px}
+#view .stage canvas{max-height:calc(100vh - 80px)}
+#view .bar,#view p{grid-column:2;width:100%;margin:8px 0}
+}
+header nav{display:flex;gap:4px;flex-wrap:wrap}
+#timeline[hidden]{display:none}
+#timeline{display:block;width:100%;height:18px;border-radius:5px;cursor:pointer}
+#terrain.on{overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#names{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#names span{position:absolute;transform:translate(-50%,-100%);background:rgba(0,0,0,.65);padding:1px 6px;border-radius:5px;font-size:12px;white-space:nowrap}
+#hud{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,rgba(8,16,12,.92) 30%);padding:18px 0 4px}
+#hud .bar{margin:4px auto}
+#profile{display:block;width:calc(100% - 20px);height:52px;margin:0 auto;border-radius:5px}
+#scrub{display:block;width:calc(100% - 20px);margin:4px auto}
+#hint{font-size:12px;color:#a9bcb2;margin:2px auto}
+#passing{position:absolute;top:10px;right:10px;width:min(340px,45%);background:rgba(8,16,12,.9);border:1px solid #3d8a66;border-radius:8px;overflow:hidden;font-size:12px}
+#passing canvas{display:block;width:100%;height:auto}
+#passing span{display:block;padding:5px 8px}
+.pick{background:#3d8a66;border-radius:8px;padding:10px 16px;cursor:pointer}
+#where input{font:inherit;color:inherit;background:#1c3a2d;border:0;border-radius:8px;padding:8px;min-height:38px;width:190px}
+#preview{display:block;max-width:100%;max-height:50vh;margin:8px auto}
+#upload h2{max-width:1100px;margin:14px auto;padding:0 10px}
+#mini{position:absolute;left:10px;top:10px;width:150px;height:150px;background:rgba(8,16,12,.8);border:1px solid #3d8a66;border-radius:8px;pointer-events:none}
+#stats{margin:2px auto;font-size:14px;font-weight:600}

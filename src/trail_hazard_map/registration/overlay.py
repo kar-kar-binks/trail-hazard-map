@@ -14,13 +14,15 @@ def angles_of(east, north, height, eye, refraction):
     return np.arctan2(east, north), np.arctan2(height - eye - drop(distance, refraction), np.maximum(distance, 1.0))
 
 
-def trail_paths(dem, trails, lon, lat, eye, cfg):
+def trail_paths(dem, trails, lon, lat, eye, cfg, scorer=None):
     c = cfg["overlay"]
     east0, north0 = wgs84_to_lv95(lon, lat)
-    pieces = []
+    pieces, scores = [], []
     for kind, line in trails.within(east0, north0, c["trail_radius_m"]):
         points = densify(line, c["trail_spacing_m"])
         pieces.append((KINDS.index(kind) if kind in KINDS else 0, points))
+        if scorer is not None:
+            scores.append(scorer(points))
     if not pieces:
         return []
     every = np.concatenate([p for _, p in pieces])
@@ -33,11 +35,12 @@ def trail_paths(dem, trails, lon, lat, eye, cfg):
     seen[near] = visible(dem, lon, lat, eye, east[near], north[near], height[near], cfg)
     azimuth, elevation = angles_of(east, north, height, eye, cfg["horizon"]["refraction"])
     paths, start = [], 0
+    level = np.concatenate(scores) if scorer is not None else np.zeros(len(every))
     for kind, points in pieces:
         run = []
         for i in range(start, start + len(points)):
             if seen[i]:
-                run.append((azimuth[i], elevation[i], distance[i]))
+                run.append((azimuth[i], elevation[i], distance[i], level[i]))
             else:
                 if len(run) > 1:
                     paths.append((kind, np.array(run)))

@@ -86,14 +86,14 @@
 (2) a sky model, our own logistic regression on DINOv2 patch features, is trained without hand labels from photos whose first alignment was confident;
 (3) a search over heading, tilt, roll and focal length, followed by our robust Levenberg--Marquardt refinement, fits the horizon to the photo and scores its own confidence;
 (4) our two-view geometry and rotation averaging carry orientation to nearby photos of the same walk;
-(5) trails and summits are projected with occlusion tests, in an interactive web app with a phone-screen layout.
+(5) trails and summits are projected with occlusion tests, in an interactive web app with a phone-screen layout. The app also accepts a new photo, shows a 3D terrain walk-through, and has a first, experimental difficulty estimate (terrain slope along each trail, plus rocks and shade detected in photos).
 
 \begin{center}
 \includegraphics[width=\linewidth]{report/generated/progress.jpg}
 \small The same photo with the phone's compass (left) and our estimated orientation (right). Photo: Mapillary contributor, CC BY-SA 4.0.
 \end{center}
 
-\textbf{Results so far} (development set: 600 photos, 16 walks). The relative rotation between two photos of one walk can be measured independently from matched image features. We compare it with the relative rotation implied by the two estimated orientations:
+\textbf{Results so far} (held-out test set: 307 photos in 12 walks, scored after the method was fixed on separate development walks). The relative rotation between two photos of one walk can be measured independently from matched image features. We compare it with the relative rotation implied by the two estimated orientations:
 
 \begin{center}
 \small
@@ -101,24 +101,26 @@
 \toprule
 Method & Photos oriented & Median disagreement \\
 \midrule
-Phone compass, level camera & 600 & $9.35^\circ$ \\
-Skyline fit, colour-based sky rule & 220 & $0.93^\circ$ \\
-Skyline fit, learned sky (ours) & 215 & $0.80^\circ$ \\
+Phone compass, level camera & 307 & $11.75^\circ$ \\
+Skyline traced first, then fitted & 232 & $7.46^\circ$ \\
+Skyline fit, colour-based sky rule & 212 & $2.03^\circ$ \\
+Skyline fit, learned sky (ours) & 222 & $0.98^\circ$ \\
+Ours, without the compass & 226 & $0.93^\circ$ \\
 Ours, carried along walks & 261 & --- \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-On the same photo pairs as our method, the compass disagrees by $9.27^\circ$. This measures consistency between photos, not absolute accuracy.
+On the same photo pairs as our method, the compass disagrees by $11.99^\circ$. This measures consistency between photos, not absolute accuracy.
 
-\textbf{Next, before December 12.} Score the held-out test walks (307 photos) with the method now fixed; measure recovery of known poses on synthetic skylines; hand-label summits and skylines for an absolute accuracy check; and prepare the report and poster. While building the new pipeline we also corrected an error in our earlier latitude column and rebuilt the photo-to-trail matching from Mapillary's positions (907 photos).
+\textbf{Next, before December 12.} Hand-label summits and skylines for an absolute accuracy check, which also tests the experimental difficulty estimate; measure recovery of known poses on synthetic skylines; and prepare the report and poster. While building the new pipeline we also corrected an error in our earlier latitude column and rebuilt the photo-to-trail matching from Mapillary's positions (907 photos).
 
 \section*{Team contributions}
 
 \begin{description}
 \item[Mingxin (Bowen) Liu] Mingxin built the ground-truth dataset by matching 1069 Mapillary photos in the Mattertal region to Swiss hiking trails, each labelled with its trail category. Mingxin added quality-control filtering, photo thumbnails and image URL columns to the matched table. Mingxin also produced an example figure showing matched photos on the map. The current pipeline uses the photo set from this table, with positions taken from Mapillary and trails re-matched to the official data.
 
-\item[Kartik Shrivastava] Kartik set up the repository and early demo prototypes, then redirected the project after the complexity feedback. Kartik directed an AI coding assistant (Claude Code), which wrote the current code: horizon renderer, skyline alignment, sky model, two-view geometry and rotation averaging, trail and summit overlay, web app and evaluation. The assistant also found the latitude error and wrote the re-matching step. Next, Kartik plans to review and verify the code and results.
+\item[Kartik Shrivastava] Kartik set up the repository and early demo prototypes, then redirected the project after the complexity feedback. Kartik directed an AI coding assistant (Claude Code), which wrote the current code: horizon renderer, skyline alignment, sky model, two-view geometry and rotation averaging, trail and summit overlay, difficulty estimate, web app with 3D view and evaluation. The assistant also found the latitude error and wrote the re-matching step. Next, Kartik plans to review and verify the code and results.
 
 \item[Noah Kaufman] Noah collected data for a Yosemite Half Dome study site. This consisted of Sentinel-2 satellite imagery for two dates and GPS coordinates along the trail. The data is not used in the new direction, which relies on ground-level photo sequences.
 \end{description}

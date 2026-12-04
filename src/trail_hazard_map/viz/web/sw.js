@@ -1,5 +1,5 @@
-const NAME = "trailguard-v1";
-const SHELL = ["./", "index.html", "app.css", "app.js", "data/index.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const NAME = "trailguard-v2";
+const SHELL = ["./", "index.html", "app.css", "app.js", "view3d.js", "data/index.js", "data/regions.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

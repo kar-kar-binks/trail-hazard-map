@@ -1,6 +1,10 @@
 "use strict";
 const PHOTOS = window.PHOTOS || [];
 const COLOURS = ["#ffd60a", "#ff3b30", "#3b82f6"];
+const LEVEL_COLOURS = ["#2ecc71", "#ffd60a", "#ff8a0d", "#dc1433"];
+const LEVEL_NAMES = ["easy", "moderate", "hard", "severe"];
+const HAZARDS = [["rocks", "#ff453a"], ["shade", "#7d7aff"], ["snow", "#ffffff"], ["plants", "#32d74b"]];
+const levelOf = score => score < 0.25 ? 0 : score < 0.5 ? 1 : score < 0.75 ? 2 : 3;
 const cache = new Map();
 const waiting = new Map();
 const byId = new Map(PHOTOS.map((p, i) => [p.id, i]));
@@ -9,11 +13,15 @@ const rad = d => d * Math.PI / 180;
 const deg = r => r * 180 / Math.PI;
 let current = Math.max(0, PHOTOS.findIndex(p => p.good));
 let poseMode = "best";
+let colourMode = "difficulty";
+let showing = null;
 let timer = null;
 let map = null;
 let marker = null;
 
-window.TG = { add(id, data) { cache.set(id, data); (waiting.get(id) || []).forEach(f => f(data)); waiting.delete(id); } };
+window.rotationOf = pose => rotation(pose);
+
+window.TG = { region(n, data) { View3D.receive(n, data); }, add(id, data) { cache.set(id, data); (waiting.get(id) || []).forEach(f => f(data)); waiting.delete(id); } };
 
 function load(id) {
   if (cache.has(id)) return Promise.resolve(cache.get(id));
@@ -29,12 +37,14 @@ function load(id) {
   });
 }
 
+const uploads = new Map();
+
 function picture(id) {
   return new Promise((resolve, reject) => {
     const im = new Image();
     im.onload = () => resolve(im);
     im.onerror = reject;
-    im.src = "photos/" + id + ".jpg";
+    im.src = uploads.get(id) || "photos/" + id + ".jpg";
   });
 }
 
@@ -124,6 +134,67 @@ function drawPeaks(ctx, data, project, width, height) {
   }
 }
 
+function drawHazards(ctx, surface, width) {
+  if (!surface || !surface.found) return;
+  const k = ctx.canvas.width / width;
+  const size = Math.max(12, 11 * ctx.canvas.width / (ctx.canvas.clientWidth || ctx.canvas.width));
+  const level = levelOf(surface.score);
+  ctx.beginPath();
+  surface.outline.forEach(([y, a], i) => i ? ctx.lineTo(a * k, y * k) : ctx.moveTo(a * k, y * k));
+  surface.outline.slice().reverse().forEach(([y, , b]) => ctx.lineTo(b * k, y * k));
+  ctx.closePath();
+  ctx.fillStyle = LEVEL_COLOURS[level] + "40";
+  ctx.fill();
+  ctx.lineWidth = Math.max(2, size / 6);
+  ctx.strokeStyle = LEVEL_COLOURS[level];
+  ctx.stroke();
+  ctx.font = "700 " + size + "px system-ui";
+  for (const [name, colour] of HAZARDS) {
+    for (const [x0, y0, x1, y1] of surface[name]) {
+      ctx.strokeStyle = colour;
+      ctx.strokeRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+      ctx.fillStyle = colour;
+      const w = ctx.measureText(name).width + 8;
+      ctx.fillRect(x0 * k, y0 * k - size * 1.2, w, size * 1.2);
+      ctx.fillStyle = name === "snow" || name === "plants" ? "#000" : "#fff";
+      ctx.fillText(name, x0 * k + 4, y0 * k - size * 0.25);
+    }
+  }
+}
+
+function describe(surface) {
+  if (!surface || !surface.found) return "No clear path found in this photo.";
+  const seen = HAZARDS.filter(([name]) => surface[name].length).map(([name]) => name);
+  if (surface.rough > 0.4) seen.unshift("rough ground");
+  if (surface.narrow) seen.push("narrow path");
+  return "Path in this photo: " + LEVEL_NAMES[levelOf(surface.score)] + (seen.length ? " (" + seen.join(", ") + ")" : "") + ". Experimental estimate.";
+}
+
+function legend() {
+  const items = colourMode === "difficulty" ? LEVEL_NAMES.map((n, i) => [LEVEL_COLOURS[i], n]) : [["#ffd60a", "hiking"], ["#ff3b30", "mountain"], ["#3b82f6", "alpine"]];
+  $("legend").innerHTML = items.map(([c, n]) => '<i style="background:' + c + '"></i> ' + n).join(" ");
+}
+
+function drawTimeline() {
+  const strip = $("timeline");
+  const members = PHOTOS.map((p, i) => i).filter(i => PHOTOS[i].seq === PHOTOS[current].seq);
+  strip.hidden = members.length < 2;
+  strip.width = Math.round(strip.clientWidth * devicePixelRatio) || 300;
+  strip.height = Math.round(18 * devicePixelRatio);
+  const ctx = strip.getContext("2d");
+  const w = strip.width / members.length;
+  members.forEach((i, n) => {
+    const level = PHOTOS[i].level;
+    ctx.fillStyle = level === null || level === undefined ? "#44524b" : LEVEL_COLOURS[levelOf(level)];
+    ctx.fillRect(n * w, 0, Math.ceil(w), strip.height);
+    if (i === current) { ctx.fillStyle = "#fff"; ctx.fillRect(n * w, 0, Math.max(3 * devicePixelRatio, w), strip.height); }
+  });
+  strip.onclick = e => {
+    const box = strip.getBoundingClientRect();
+    show(members[Math.min(members.length - 1, Math.floor((e.clientX - box.left) / box.width * members.length))]);
+  };
+}
+
 async function show(index) {
   current = (index + PHOTOS.length) % PHOTOS.length;
   const meta = PHOTOS[current];
@@ -134,6 +205,11 @@ async function show(index) {
   canvas.height = im.naturalHeight;
   const ctx = canvas.getContext("2d");
   ctx.drawImage(im, 0, 0);
+  showing = { meta, data, image: im, lat: meta.lat, lon: meta.lon };
+  legend();
+  $("surface").textContent = describe(data.surface);
+  drawTimeline();
+  if ($("hazards").checked) drawHazards(ctx, data.surface, data.camera.w);
   const pose = poseMode === "compass" ? data.compass : (data.best || data.compass);
   const badge = $("badge");
   badge.textContent = meta.source === "skyline" ? "matched to skyline" : meta.source === "walk" ? "carried from walk" : "no reliable match";
@@ -143,10 +219,20 @@ async function show(index) {
   const scale = canvas.width / 960;
   if ($("ridge").checked) stroke(ctx, horizonLine(data, project), "#ff4fd8", 2 * scale);
   if ($("trails").checked) {
-    for (const [kind, path] of data.trails) {
+    for (const [kind, path, scores] of data.trails) {
       const pts = [];
       for (let i = 0; i < path.length; i += 2) pts.push(project(rad(path[i] / 1000), rad(path[i + 1] / 1000)));
-      stroke(ctx, pts, COLOURS[kind], 4 * scale);
+      if (colourMode === "official" || !scores) {
+        stroke(ctx, pts, COLOURS[kind], 4 * scale);
+        continue;
+      }
+      let start = 0;
+      for (let i = 1; i <= pts.length; i++) {
+        if (i === pts.length || levelOf(scores[i] / 100) !== levelOf(scores[start] / 100)) {
+          stroke(ctx, pts.slice(start, i + 1), LEVEL_COLOURS[levelOf(scores[start] / 100)], 4 * scale);
+          start = i;
+        }
+      }
     }
   }
   if ($("found").checked && data.points) {
@@ -156,7 +242,7 @@ async function show(index) {
   }
   if ($("peaks").checked) drawPeaks(ctx, data, project, canvas.width, canvas.height);
   const turn = data.compass && data.best ? ((data.best[0] - data.compass[0] + 540) % 360) - 180 : null;
-  $("info").textContent = "Photo " + meta.id + ". Heading " + ((pose[0] + 360) % 360).toFixed(0) + "°" +
+  $("info").textContent = (String(meta.id).startsWith("upload") ? "Your photo. Heading " : "Photo " + meta.id + ". Heading ") + ((pose[0] + 360) % 360).toFixed(0) + "°" +
     (turn === null || meta.source === "none" ? "" : ", " + Math.abs(turn).toFixed(1) + "° from the phone compass") + ".";
   if (map) {
     marker.setLatLng([meta.lat, meta.lon]);
@@ -168,6 +254,7 @@ function openTab(name) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   if (name !== "view") stopWalk();
   if (name === "view") show(current);
+  if (name === "terrain") open3d();
   if (name === "label") showLabel(labelIndex);
   if (name === "map" && map) map.invalidateSize();
 }
@@ -197,6 +284,229 @@ function startMap() {
   });
   marker = L.circleMarker([PHOTOS[current].lat, PHOTOS[current].lon], { radius: 12, color: "#fff", weight: 3, fill: false }).addTo(map);
 }
+
+let ready3d = false;
+let routeLevels = null;
+let routePhotos = [];
+
+async function open3d() {
+  if (!ready3d) {
+    ready3d = View3D.setup($("gl"), $("names"));
+    View3D.state.onframe = onFrame3d;
+    if (!ready3d) { $("hint").textContent = "This browser cannot show 3D (WebGL 2 is missing)."; return; }
+  }
+  if (!showing || showing.meta.id !== PHOTOS[current].id) {
+    const meta = PHOTOS[current];
+    const [data, image] = await Promise.all([load(meta.id), picture(meta.id)]);
+    showing = { meta, data, image, lat: meta.lat, lon: meta.lon };
+  }
+  routeLevels = null;
+  $("passing").hidden = true;
+  await View3D.show(showing.lat, showing.lon, PHOTOS, showing);
+  drawProfile(0);
+}
+
+function routeScore(f) {
+  return routeLevels[Math.min(routeLevels.length - 1, Math.floor(f * routeLevels.length))];
+}
+
+function pointAt(walk, s) {
+  let i = 1;
+  while (i < walk.length.length - 1 && walk.length[i] < s) i++;
+  const f = (s - walk.length[i - 1]) / Math.max(walk.length[i] - walk.length[i - 1], 1e-6);
+  return [0, 1].map(k => walk.points[i - 1][k] + (walk.points[i][k] - walk.points[i - 1][k]) * f);
+}
+
+function drawProfile(progress) {
+  const strip = $("profile");
+  strip.width = Math.round(strip.clientWidth * devicePixelRatio) || 300;
+  strip.height = Math.round(52 * devicePixelRatio);
+  const ctx = strip.getContext("2d");
+  const walk = View3D.state.walk;
+  const mini = $("mini");
+  const map2d = mini.getContext("2d");
+  map2d.clearRect(0, 0, mini.width, mini.height);
+  mini.hidden = !walk || !routeLevels;
+  if (!walk || !routeLevels) { $("stats").textContent = ""; return; }
+  const count = 160;
+  const heights = [], spots = [];
+  for (let i = 0; i <= count; i++) {
+    const q = pointAt(walk, walk.total * i / count);
+    spots.push(q);
+    heights.push(View3D.height(q[0], q[1]));
+  }
+  const low = Math.min(...heights), high = Math.max(...heights, low + 1);
+  const xs = spots.map(q => q[0]), ys = spots.map(q => q[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 100) * 1.2;
+  const mx = q => [mini.width * (0.5 + (q[0] - cx) / span), mini.height * (0.5 - (q[1] - cy) / span)];
+  for (let i = 0; i < count; i++) {
+    const score = routeScore(i / count);
+    const colour = score < 0 ? "#8a9a92" : LEVEL_COLOURS[levelOf(score / 100)];
+    const x0 = i / count * strip.width, x1 = (i + 1) / count * strip.width;
+    const y0 = strip.height * (0.95 - 0.8 * (heights[i] - low) / (high - low)), y1 = strip.height * (0.95 - 0.8 * (heights[i + 1] - low) / (high - low));
+    ctx.fillStyle = colour + "99";
+    ctx.beginPath(); ctx.moveTo(x0, strip.height); ctx.lineTo(x0, y0); ctx.lineTo(x1 + 1, y1); ctx.lineTo(x1 + 1, strip.height); ctx.fill();
+    map2d.strokeStyle = colour; map2d.lineWidth = 6; map2d.lineCap = "round";
+    map2d.beginPath(); map2d.moveTo(...mx(spots[i])); map2d.lineTo(...mx(spots[i + 1])); map2d.stroke();
+  }
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(progress * strip.width - 2, 0, 4, strip.height);
+  const here = pointAt(walk, walk.total * progress);
+  map2d.fillStyle = "#fff"; map2d.beginPath(); map2d.arc(...mx(here), 7, 0, 7); map2d.fill();
+  const a = pointAt(walk, Math.max(0, walk.total * progress - 20)), b = pointAt(walk, Math.min(walk.total, walk.total * progress + 20));
+  const run = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const grade = 100 * (View3D.height(b[0], b[1]) - View3D.height(a[0], a[1])) / run;
+  const score = routeScore(Math.min(progress, 0.999));
+  $("stats").textContent = (walk.total * progress / 1000).toFixed(2) + " of " + (walk.total / 1000).toFixed(2) + " km · " + Math.round(View3D.height(here[0], here[1])) + " m · slope " + (grade >= 0 ? "+" : "") + grade.toFixed(0) + "% · " + (score < 0 ? "no estimate" : LEVEL_NAMES[levelOf(score / 100)]);
+}
+
+$("worst").onclick = () => {
+  if (!View3D.state.walk || !routeLevels) return;
+  const top = routeLevels.indexOf(Math.max(...routeLevels));
+  View3D.seek(top / routeLevels.length);
+  $("pause").textContent = "Play";
+};
+
+let passed = null;
+
+async function onFrame3d(state) {
+  const walk = state.walk;
+  $("scrub").value = Math.round(state.progress * 1000);
+  drawProfile(state.progress);
+  if (!walk || !routePhotos.length) return;
+  const s = state.progress * walk.total;
+  let best = null;
+  for (const item of routePhotos) {
+    const gap = Math.abs(item.s - s);
+    if (gap < 60 && (!best || gap < best.gap)) best = { gap, item };
+  }
+  if (!best) { $("passing").hidden = true; passed = null; return; }
+  if (passed === best.item.id) return;
+  passed = best.item.id;
+  const [data, im] = await Promise.all([load(best.item.id), picture(best.item.id)]);
+  if (passed !== best.item.id) return;
+  const inset = $("inset");
+  $("passing").hidden = false;
+  inset.width = im.naturalWidth;
+  inset.height = im.naturalHeight;
+  const ctx = inset.getContext("2d");
+  ctx.drawImage(im, 0, 0);
+  drawHazards(ctx, data.surface, data.camera.w);
+  $("insetText").textContent = describe(data.surface);
+}
+
+function startRoute(levels) {
+  const walk = View3D.state.walk;
+  routeLevels = levels;
+  passed = null;
+  const origin = View3D.state.data;
+  routePhotos = [];
+  for (const p of PHOTOS) {
+    const x = (p.lon - origin.lon) * 111320 * Math.cos(rad(origin.lat)), y = (p.lat - origin.lat) * 111320;
+    let near = null;
+    walk.points.forEach(([wx, wy], i) => {
+      const d = Math.hypot(wx - x, wy - y);
+      if (d < 30 && (!near || d < near.d)) near = { d, i };
+    });
+    if (near) routePhotos.push({ id: p.id, s: walk.length[near.i], x, y, ground: p.ground || [] });
+  }
+  routePhotos.sort((a, b) => a.s - b.s);
+  View3D.setHazards(routePhotos);
+  $("pause").textContent = "Pause";
+}
+
+$("walk3d").onclick = () => {
+  if (!showing) return;
+  const heading = showing.data.best ? showing.data.best[0] : showing.data.compass ? showing.data.compass[0] : 0;
+  const levels = View3D.walkTrail(showing.lat, showing.lon, heading);
+  if (!levels) { $("hint").textContent = "No trail close to this photo."; return; }
+  startRoute(levels);
+};
+
+$("walkMine").onclick = () => {
+  if (!showing) return;
+  const members = PHOTOS.filter(p => p.seq === showing.meta.seq);
+  const origin = View3D.state.data;
+  const points = members.map(p => [(p.lon - origin.lon) * 111320 * Math.cos(rad(origin.lat)), (p.lat - origin.lat) * 111320]).filter(([x, y]) => Math.abs(x) < origin.half && Math.abs(y) < origin.half);
+  if (!View3D.startWalk(points)) { $("hint").textContent = "This photo is not part of a longer hike."; return; }
+  startRoute(members.map(p => p.level === null || p.level === undefined ? -1 : p.level * 100));
+};
+
+$("pause").onclick = () => {
+  const state = View3D.state;
+  if (!state.walk) return;
+  if (state.progress >= 1) state.progress = 0;
+  state.playing = !state.playing;
+  $("pause").textContent = state.playing ? "Pause" : "Play";
+};
+
+$("scrub").oninput = () => { View3D.seek($("scrub").value / 1000); $("pause").textContent = "Play"; };
+
+$("recolour").onclick = () => {
+  const next = View3D.state.mode === "difficulty" ? "official" : "difficulty";
+  View3D.setMode(next);
+  $("recolour").textContent = next === "difficulty" ? "Difficulty colours" : "Official colours";
+};
+
+$("to3d").onclick = () => { openTab("terrain"); setTimeout(() => $("walk3d").click(), 1200); };
+
+let pending = null;
+
+function base64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function send(place) {
+  if (!pending) return;
+  $("status").textContent = "Finding the skyline, fitting the terrain and checking the path. This takes a few seconds.";
+  let reply;
+  try {
+    const response = await fetch("api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: pending, ...place }) });
+    reply = await response.json();
+  } catch (e) {
+    $("status").textContent = "Uploading needs the TrailGuard server: run trail-hazard-map serve.";
+    return;
+  }
+  if (reply.need === "location") { $("where").hidden = false; $("status").textContent = ""; return; }
+  if (reply.error) { $("status").textContent = reply.error; return; }
+  $("where").hidden = true;
+  $("status").textContent = "";
+  const id = "upload-" + Date.now();
+  const meta = { ...reply.meta, id, seq: id };
+  uploads.set(id, reply.image);
+  cache.set(id, reply.data);
+  byId.set(id, PHOTOS.length);
+  PHOTOS.push(meta);
+  current = PHOTOS.length - 1;
+  openTab("view");
+}
+
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  $("preview").src = URL.createObjectURL(file);
+  $("preview").hidden = false;
+  $("where").hidden = true;
+  pending = await base64(file);
+  send({});
+};
+
+$("retry").onclick = () => {
+  const lat = parseFloat($("lat").value), lon = parseFloat($("lon").value);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) send({ lat, lon });
+};
+
+document.querySelectorAll("#colouring button").forEach(b => b.onclick = () => {
+  colourMode = b.dataset.colour;
+  document.querySelectorAll("#colouring button").forEach(o => o.classList.toggle("on", o === b));
+  show(current);
+});
 
 const STORE = "trailguard-labels";
 const queue = PHOTOS.map((p, i) => i).filter(i => PHOTOS[i].label !== null).sort((a, b) => PHOTOS[a].label - PHOTOS[b].label);
@@ -320,7 +630,7 @@ document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#modes button").forEach(o => o.classList.toggle("on", o === b));
   show(current);
 });
-["trails", "peaks", "ridge", "found"].forEach(id => $(id).onchange = () => show(current));
+["hazards", "trails", "peaks", "ridge", "found"].forEach(id => $(id).onchange = () => show(current));
 $("prev").onclick = () => { stopWalk(); show(neighbour(-1)); };
 $("next").onclick = () => { stopWalk(); show(neighbour(1)); };
 $("play").onclick = () => {
