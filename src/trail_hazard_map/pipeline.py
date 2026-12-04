@@ -114,6 +114,12 @@ def report_stage(ctx):
     write_report(ctx, rng_for, log)
 
 
+def surface_stage(ctx):
+    from .difficulty.surface import run
+
+    run(ctx, log)
+
+
 def run_all(ctx):
     register_stage(ctx, "dev", "classic")
     sky_stage(ctx)
@@ -125,6 +131,7 @@ def run_all(ctx):
         register_stage(ctx, split, "blind")
         fuse_stage(ctx, split)
         evaluate_stage(ctx, split)
+    surface_stage(ctx)
     synthetic_stage(ctx)
     report_stage(ctx)
     app_stage(ctx)

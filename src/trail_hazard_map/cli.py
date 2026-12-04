@@ -1,22 +1,12 @@
 import argparse
-import functools
-import http.server
 from pathlib import Path
 
 import yaml
 
 
-def serve(folder, port, lan):
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
-    host = "0.0.0.0" if lan else "127.0.0.1"
-    with http.server.ThreadingHTTPServer((host, port), handler) as server:
-        print(f"TrailGuard on http://{'<this computer>' if lan else host}:{port}")
-        server.serve_forever()
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="trail-hazard-map")
-    ap.add_argument("stage", choices=["fetch", "match", "classic", "traced", "sky", "register", "blind", "relative", "merge", "fuse", "evaluate", "synthetic", "report", "app", "serve", "all"])
+    ap.add_argument("stage", choices=["fetch", "match", "classic", "traced", "sky", "register", "blind", "relative", "merge", "fuse", "evaluate", "surface", "synthetic", "report", "app", "serve", "all"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--split", default="dev", choices=["dev", "test"])
     ap.add_argument("--shard", default="0/1")
@@ -41,7 +31,9 @@ def main(argv=None):
         merge(cfg)
         return 0
     if args.stage == "serve":
-        serve(Path(cfg["app"]["folder"]), args.port, args.lan)
+        from .viz.server import serve
+
+        serve(cfg, args.port, args.lan)
         return 0
     from . import pipeline
 
@@ -58,6 +50,8 @@ def main(argv=None):
         pipeline.fuse_stage(ctx, args.split)
     elif args.stage == "evaluate":
         pipeline.evaluate_stage(ctx, args.split)
+    elif args.stage == "surface":
+        pipeline.surface_stage(ctx)
     elif args.stage == "synthetic":
         pipeline.synthetic_stage(ctx)
     elif args.stage == "report":

@@ -1,28 +1,27 @@
-# trail-hazard-map
+# TrailGuard
 
-![Input photos beside their reconstructed depth, viewed from moving viewpoints](assets/demo.gif)
+![Upload a photo, watch the overlay appear, then walk the trail in 3D](assets/demo.gif)
 
-**Seeing the trail, or seeing the place?** We reconstruct Swiss trails (mainly in the Mattertal region) from Mapillary photos with our own computer-vision code, measure the shape of the ground, and test whether shape or appearance can tell *easy hiking* from *mountain hiking* on photo sequences the classifier has not seen.
+**What am I looking at, and what is the trail like?** Give TrailGuard a hiking photo from the western Swiss Alps. It works out which way the camera pointed by matching the mountain skyline to a 3D terrain model, draws trails and summit names on the photo, marks things on the path, and lets you walk the trail in 3D.
 
 CSCI 1430 final project: Mingxin (Bowen) Liu, Kartik Shrivastava, Noah Kaufman.
 
-The labels are route categories, not measured danger. Nothing here is safety advice.
+Difficulty colours and hazard boxes are experimental estimates, not safety advice.
 
-## What is implemented here
+## What it does
 
-| Stage | Code |
-|---|---|
-| Harris multi-scale corners, gradient descriptors, matching | `features/` |
-| Eight-point essential matrix, RANSAC, pose recovery, triangulation, PnP | `geometry/` |
-| Levenberg-Marquardt bundle adjustment with Schur complement | `geometry/bundle.py` |
-| Incremental structure-from-motion | `geometry/sfm.py` |
-| Plane-sweep stereo, ground plane, shape features | `geometry/planesweep.py`, `geometry/ground.py` |
-| 3D-guided pooling of DINOv2 patches, logistic regression, grouped evaluation | `learning/` |
-| Matching photos to official trails | `data/match.py`, `data/trails.py` |
-| Slope, width, roughness and drop-off from point clouds | `measure/` |
-| COLMAP and position checks, point renderer, interactive map, report tables | `eval/`, `viz/` |
+| Step | How | Code |
+|---|---|---|
+| Horizon from terrain | Ray marching over the Copernicus 30 m elevation model, with curvature and refraction | `registration/horizon.py` |
+| Sky segmentation | Our logistic regression on DINOv2 patch features, trained without hand labels | `registration/learned_sky.py` |
+| Camera orientation | Search over heading, tilt, roll and focal length, then robust Levenberg-Marquardt | `registration/align.py` |
+| Carry along a hike | Our corner matching, essential matrix, bundle adjustment and rotation averaging | `registration/fuse.py`, `geometry/` |
+| Trails and summits | Projection with occlusion tests | `registration/overlay.py` |
+| Trail difficulty | Slope and side slope along every trail, raised where photos show hazards | `difficulty/` |
+| Hazards in photos | Path region from DINOv2 similarity; rocks, shade, snow, plants and narrow path | `difficulty/surface.py` |
+| 3D view | Our WebGL renderer: terrain, trails, photo, hazard boxes, walk-through | `viz/web/view3d.js` |
 
-Third-party: NumPy and SciPy (linear algebra, filtering), Pillow and Matplotlib (images, figures), PyTorch and Transformers (frozen DINOv2-small only). COLMAP is used only for comparison.
+Third-party: NumPy, SciPy, Pillow, Matplotlib, PyTorch and Transformers (frozen DINOv2-small only), Leaflet for the 2D map.
 
 ## Run
 
@@ -30,59 +29,39 @@ Third-party: NumPy and SciPy (linear algebra, filtering), Pillow and Matplotlib 
 uv sync --extra dev
 .venv/bin/trail-hazard-map fetch
 .venv/bin/trail-hazard-map all
-.venv/bin/python -m pytest -q
+.venv/bin/trail-hazard-map serve
+.venv/bin/python -m pytest -q tests
 ```
 
-`fetch` downloads the photos and needs a free Mapillary token with read permission, in a file named `.env` (ignored by git) as `MAPILLARY_TOKEN='MLY|...'`. `all` runs `audit`, `sfm`, `colmap`, `geometry`, `appearance`, `train`, `demo`, `measure` and `app`, then writes the report tables. Each stage can be run on its own. Settings live in `config.yaml`. The `colmap` stage needs the `colmap` binary on the path.
+`fetch` needs a free Mapillary token in a file named `.env` (ignored by git) as `MAPILLARY_TOKEN='MLY|...'`. Settings are in `config.yaml`. Open the address that `serve` prints. Add `--lan` to open it from a phone on the same network; anyone on that network can then upload to it.
 
-Open `out/app/index.html` for the interactive map: photos on the Swiss national map, per-photo measurements, a walk-through and a rotatable point cloud.
+Uploading uses the location and compass heading stored in the photo. Without a location, the app asks for one.
 
-On an Apple M3 with 8 GB of memory a full run takes about 70 minutes.
+## Colours
 
-## Data
+| Colour | Difficulty estimate |
+|---|---|
+| Green | easy |
+| Yellow | moderate |
+| Orange | hard |
+| Red | severe |
 
-`data/photos.csv` is the original table of 1069 photos. **Its latitudes are wrong** (median error 761 m against Mapillary's positions), so its trail labels are wrong too. Do not use it for labels. `trail-hazard-map match` rebuilds `data/matched.csv` from Mapillary's positions (`data/orientation.json`) and the official swisstopo hiking-trail data (downloaded on first use, about 390 MB unpacked). It keeps 907 photos within 10 m of one trail type.
+The estimate comes from a 30 m terrain model, so it cannot see features smaller than that, and photo hazards only exist where there is a photo. Neither has been checked against hand labels. The app can also show the official swisstopo categories.
 
-## Results
+## Evaluation
 
-907 photos, 28 sequences, 5-fold cross-validation that never splits a sequence.
-
-| Method | Balanced accuracy [95% CI] | Training photos within 500 m removed |
-|---|---|---|
-| Majority class | 0.50 | |
-| Texture (LBP, colour, gradients) | 0.73 [0.57, 0.87] | 0.63 |
-| DINOv2, whole image | 0.91 [0.79, 0.98] | 0.83 |
-| **Altitude only, no image** | **0.84 [0.61, 0.97]** | **0.86** |
-| Map position only, no image | 0.85 [0.66, 0.99] | 0.77 |
-
-On the 776 photos with ground geometry, our 3D shape features alone reach 0.59 [0.53, 0.64] and add nothing to DINOv2.
-
-Every sequence has a single category and mountain trails are much higher up, so **a high score does not show that any method judges the walking surface**.
-
-Slope from our reconstructions (656 photos) has a median error of 11.9 degrees, worse than always answering "flat" (9.7).
-
-## Known limitations
-
-- Category and place are confounded; there are only 8 mountain-class sequences.
-- On four of five compared sequences our translation directions differ from COLMAP by 30 to 79 degrees.
-- The fitted "ground" is the dominant lower-half surface, which can include banks next to the path.
-- Width, roughness and drop-offs are not validated against any reference.
-- Positions used as checks are Mapillary's estimates, not surveyed ground truth.
-- `measure/odometry.py`, `measure/vertical.py` and `measure/learned.py` hold the other slope experiments described in the report. They are not part of `all`.
-- VGGT was not run; it does not fit the development machine.
+Photo sequences are split into development and test walks; settings were chosen on development walks only. `trail-hazard-map evaluate --split test` compares the relative rotation between photos of one walk, measured from image features, with the rotation implied by each method. This measures consistency, not absolute accuracy. The app's Label tab collects hand-marked summits and skylines for an absolute check.
 
 ## Documents
 
-- `report/report.tex`: final report draft (`pdflatex`, `bibtex`, `pdflatex` twice, from inside `report/`)
-- `report/poster.pptx`: poster draft
-- `progressreport.tex`: progress report
+`progressreport.tex` is current. The files in `report/` describe an earlier version of the project and are being replaced.
 
 ## No comments
 
-Code in this repository carries no comments or docstrings, checked by `tools/check_no_comments.py` (also a pre-commit hook).
+Code carries no comments or docstrings, checked by `tools/check_no_comments.py`.
 
 ## Attribution
 
-Photos and renderings derived from them: Mapillary contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Trail and elevation data: Federal Office of Topography swisstopo.
+Photos and renderings derived from them: Mapillary contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Trails, map and aerial imagery: Federal Office of Topography swisstopo. Terrain: Copernicus DEM, © DLR e.V. and Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA. Summit names: © OpenStreetMap contributors.
 
-The code in this repository was written by Claude (Anthropic), an AI coding assistant, under the team's direction. The methods follow the publications cited in the report.
+The code in this repository was written by Claude (Anthropic), an AI coding assistant, under the team's direction.
