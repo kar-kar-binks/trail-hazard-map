@@ -6,13 +6,32 @@ build-backend = "setuptools.build_meta"
 name = "trail-hazard-map"
 version = "0.1.0"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "matplotlib", "pillow", "pyyaml"]
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "pillow",
+    "pyyaml",
+    "geopandas",
+    "shapely",
+    "pyproj",
+    "requests",
+    "pandas",
+    "pyarrow",
+    "pyogrio",
+    "rtree",
+    "mapbox-vector-tile",
+    "mercantile",
+]
 
 [project.optional-dependencies]
 dev = ["pytest"]
 
 [project.scripts]
 trail-hazard-map = "trail_hazard_map.cli:main"
+build-ground-truth = "trail_hazard_map.data.build_ground_truth:main"
+build-conditions = "trail_hazard_map.data.build_conditions:main"
+build-training-dataset = "trail_hazard_map.data.build_training_dataset:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
