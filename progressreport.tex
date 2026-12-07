@@ -86,7 +86,7 @@
 (2) a sky model, our own logistic regression on DINOv2 patch features, is trained without hand labels from photos whose first alignment was confident;
 (3) a search over heading, tilt, roll and focal length, followed by our robust Levenberg--Marquardt refinement, fits the horizon to the photo and scores its own confidence;
 (4) our two-view geometry and rotation averaging carry orientation to nearby photos of the same walk;
-(5) trails and summits are projected with occlusion tests, in an interactive web app with a phone-screen layout. The app also accepts a new photo, shows a 3D terrain walk-through, and has a first, experimental difficulty estimate (terrain slope along each trail, plus rocks and shade detected in photos).
+(5) trails and summits are projected with occlusion tests, in an interactive web app with a phone-screen layout. The app also accepts a new photo and lets the user explore and walk the trail in 3D. A first, experimental difficulty estimate colours each trail using its slope and side slope, raised where photos show rocks, shade, snow, plants or a narrow path; these hazards appear as boxes both on the photo and in the 3D view.
 
 \begin{center}
 \includegraphics[width=\linewidth]{report/generated/progress.jpg}
@@ -111,9 +111,9 @@ Ours, carried along walks & 261 & --- \\
 \end{tabular}
 \end{center}
 
-On the same photo pairs as our method, the compass disagrees by $11.99^\circ$. This measures consistency between photos, not absolute accuracy.
+On the same photo pairs as our method, the compass disagrees by $11.99^\circ$. This measures consistency between photos, not absolute accuracy, and the compared pairs come from only 5--10 of the 12 test walks.
 
-\textbf{Next, before December 12.} Hand-label summits and skylines for an absolute accuracy check, which also tests the experimental difficulty estimate; measure recovery of known poses on synthetic skylines; and prepare the report and poster. While building the new pipeline we also corrected an error in our earlier latitude column and rebuilt the photo-to-trail matching from Mapillary's positions (907 photos).
+\textbf{Next, before December 12.} Hand-label summits and skylines for an absolute accuracy check; check the experimental difficulty estimate and hazard boxes against our own judgement of the photos, since neither is validated yet; measure recovery of known poses on synthetic skylines; and prepare the report and poster. While building the new pipeline we also corrected an error in our earlier latitude column and rebuilt the photo-to-trail matching from Mapillary's positions (907 photos).
 
 \section*{Team contributions}
 
