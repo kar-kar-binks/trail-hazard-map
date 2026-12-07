@@ -6,12 +6,18 @@ import yaml
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="trail-hazard-map")
-    ap.add_argument("stage", choices=["fetch", "match", "classic", "traced", "sky", "register", "blind", "relative", "merge", "fuse", "evaluate", "surface", "synthetic", "report", "app", "serve", "all"])
+    ap.add_argument("stage", choices=["fetch", "match", "classic", "traced", "sky", "register", "blind", "relative", "merge", "fuse", "evaluate", "surface", "synthetic", "report", "app", "serve", "all", "build-gt", "build-conditions", "build-training"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--split", default="dev", choices=["dev", "test"])
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--lan", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--refetch-raw", action="store_true")
+    ap.add_argument("--no-demo-photos", action="store_true")
+    ap.add_argument("--list-only", action="store_true")
+    ap.add_argument("--netc-pages", type=int, default=400)
+    ap.add_argument("--no-unify", action="store_true")
     args = ap.parse_args(argv)
     cfg = yaml.safe_load(Path(args.config).read_text())
     cfg["shard"] = tuple(int(v) for v in args.shard.split("/"))
@@ -19,6 +25,21 @@ def main(argv=None):
         from .data.mapillary import fetch
 
         fetch(cfg)
+        return 0
+    if args.stage == "build-gt":
+        from .data.build_ground_truth import build_ground_truth
+
+        build_ground_truth(force=args.force, refetch_raw=args.refetch_raw, use_demo_photos=not args.no_demo_photos)
+        return 0
+    if args.stage == "build-conditions":
+        from .data.build_conditions import build_conditions
+
+        build_conditions(force=args.force, fetch_c2c_details=not args.list_only, unify=not args.no_unify, netc_pages=args.netc_pages)
+        return 0
+    if args.stage == "build-training":
+        from .data.build_training_dataset import build_training_dataset
+
+        build_training_dataset(force=args.force, fetch_c2c_details=not args.list_only, netc_pages=args.netc_pages)
         return 0
     if args.stage == "match":
         from .data.match import match
