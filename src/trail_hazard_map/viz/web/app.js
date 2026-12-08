@@ -16,6 +16,8 @@ let poseMode = "best";
 let colourMode = "difficulty";
 let showing = null;
 let timer = null;
+let snowWalk = null;
+let photoRender = 0;
 let map = null;
 let marker = null;
 
@@ -92,6 +94,47 @@ function stroke(ctx, points, colour, width) {
     }
     ctx.stroke();
   }
+}
+
+function startSnowWalk(photoId) {
+  snowWalk = { anchor: photoId, requests: new Map() };
+  snowFlags(snowWalk, photoId);
+}
+
+function snowFlags(walk, photoId) {
+  if (!walk || !/^\d+$/.test(walk.anchor) || !/^\d+$/.test(photoId)) return Promise.resolve(null);
+  if (!walk.requests.has(photoId)) {
+    const request = fetch("api/snow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start_photo_id: walk.anchor, view_photo_id: photoId }),
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Snow lookup failed.");
+      return result.snow;
+    }).catch(error => {
+      console.warn(error.message);
+      return null;
+    });
+    walk.requests.set(photoId, request);
+  }
+  return walk.requests.get(photoId);
+}
+
+function drawSnow(ctx, trails, flags, project, width) {
+  if (!Array.isArray(flags) || flags.length !== trails.length) return;
+  trails.forEach(([, path], runIndex) => {
+    const values = flags[runIndex];
+    if (!Array.isArray(values) || values.length * 2 !== path.length) return;
+    const points = values.map((_, i) => project(rad(path[2 * i] / 1000), rad(path[2 * i + 1] / 1000)));
+    for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i], b = points[i + 1];
+      if (!a || !b) continue;
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (values[i] === 1) stroke(ctx, [a, mid], "#80dfff", width);
+      if (values[i + 1] === 1) stroke(ctx, [mid, b], "#80dfff", width);
+    }
+  });
 }
 
 function horizonLine(data, project) {
@@ -196,10 +239,11 @@ function drawTimeline() {
 }
 
 async function show(index) {
+  const render = ++photoRender;
   current = (index + PHOTOS.length) % PHOTOS.length;
   const meta = PHOTOS[current];
   const [data, im] = await Promise.all([load(meta.id), picture(meta.id)]);
-  if (PHOTOS[current].id !== meta.id) return;
+  if (render !== photoRender) return;
   const canvas = $("canvas");
   canvas.width = im.naturalWidth;
   canvas.height = im.naturalHeight;
@@ -241,6 +285,14 @@ async function show(index) {
     for (const [x, y] of data.points) ctx.fillRect(x * k - 2, y * k - 2, 4, 4);
   }
   if ($("peaks").checked) drawPeaks(ctx, data, project, canvas.width, canvas.height);
+  const walk = snowWalk;
+  if (walk && $("trails").checked) {
+    snowFlags(walk, meta.id).then(flags => {
+      if (render === photoRender && snowWalk === walk && $("trails").checked) {
+        drawSnow(ctx, data.trails, flags, project, 3 * scale);
+      }
+    });
+  }
   const turn = data.compass && data.best ? ((data.best[0] - data.compass[0] + 540) % 360) - 180 : null;
   $("info").textContent = (String(meta.id).startsWith("upload") ? "Your photo. Heading " : "Photo " + meta.id + ". Heading ") + ((pose[0] + 360) % 360).toFixed(0) + "°" +
     (turn === null || meta.source === "none" ? "" : ", " + Math.abs(turn).toFixed(1) + "° from the phone compass") + ".";
@@ -262,6 +314,7 @@ function openTab(name) {
 function stopWalk() {
   clearInterval(timer);
   timer = null;
+  snowWalk = null;
   $("play").textContent = "Walk";
 }
 
@@ -383,9 +436,11 @@ async function onFrame3d(state) {
   }
   if (!best) { $("passing").hidden = true; passed = null; return; }
   if (passed === best.item.id) return;
-  passed = best.item.id;
-  const [data, im] = await Promise.all([load(best.item.id), picture(best.item.id)]);
-  if (passed !== best.item.id) return;
+  const photoId = best.item.id;
+  const session = snowWalk;
+  passed = photoId;
+  const [data, im] = await Promise.all([load(photoId), picture(photoId)]);
+  if (passed !== photoId || snowWalk !== session) return;
   const inset = $("inset");
   $("passing").hidden = false;
   inset.width = im.naturalWidth;
@@ -394,6 +449,19 @@ async function onFrame3d(state) {
   ctx.drawImage(im, 0, 0);
   drawHazards(ctx, data.surface, data.camera.w);
   $("insetText").textContent = describe(data.surface);
+  const pose = data.best || data.compass;
+  if (session && pose && $("trails").checked) {
+    const project = projector(data.camera, pose, inset.width);
+    const width = 3 * inset.width / 960;
+    for (const [kind, path] of data.trails) {
+      const points = [];
+      for (let i = 0; i < path.length; i += 2) points.push(project(rad(path[i] / 1000), rad(path[i + 1] / 1000)));
+      stroke(ctx, points, COLOURS[kind], width);
+    }
+    snowFlags(session, photoId).then(flags => {
+      if (passed === photoId && snowWalk === session) drawSnow(ctx, data.trails, flags, project, width);
+    });
+  }
 }
 
 function startRoute(levels) {
@@ -421,6 +489,7 @@ $("walk3d").onclick = () => {
   const heading = showing.data.best ? showing.data.best[0] : showing.data.compass ? showing.data.compass[0] : 0;
   const levels = View3D.walkTrail(showing.lat, showing.lon, heading);
   if (!levels) { $("hint").textContent = "No trail close to this photo."; return; }
+  startSnowWalk(showing.meta.id);
   startRoute(levels);
 };
 
@@ -430,6 +499,7 @@ $("walkMine").onclick = () => {
   const origin = View3D.state.data;
   const points = members.map(p => [(p.lon - origin.lon) * 111320 * Math.cos(rad(origin.lat)), (p.lat - origin.lat) * 111320]).filter(([x, y]) => Math.abs(x) < origin.half && Math.abs(y) < origin.half);
   if (!View3D.startWalk(points)) { $("hint").textContent = "This photo is not part of a longer hike."; return; }
+  startSnowWalk(showing.meta.id);
   startRoute(members.map(p => p.level === null || p.level === undefined ? -1 : p.level * 100));
 };
 
@@ -634,7 +704,13 @@ document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
 $("prev").onclick = () => { stopWalk(); show(neighbour(-1)); };
 $("next").onclick = () => { stopWalk(); show(neighbour(1)); };
 $("play").onclick = () => {
-  if (timer) return stopWalk();
+  if (timer) {
+    stopWalk();
+    show(current);
+    return;
+  }
+  startSnowWalk(PHOTOS[current].id);
+  show(current);
   $("play").textContent = "Stop";
   timer = setInterval(() => show(neighbour(1)), 900);
 };

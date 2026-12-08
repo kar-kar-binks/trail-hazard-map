@@ -14,7 +14,7 @@ def angles_of(east, north, height, eye, refraction):
     return np.arctan2(east, north), np.arctan2(height - eye - drop(distance, refraction), np.maximum(distance, 1.0))
 
 
-def trail_paths(dem, trails, lon, lat, eye, cfg, scorer=None):
+def trail_paths(dem, trails, lon, lat, eye, cfg, scorer=None, *, include_gps=False):
     c = cfg["overlay"]
     east0, north0 = wgs84_to_lv95(lon, lat)
     pieces, scores = [], []
@@ -40,7 +40,10 @@ def trail_paths(dem, trails, lon, lat, eye, cfg, scorer=None):
         run = []
         for i in range(start, start + len(points)):
             if seen[i]:
-                run.append((azimuth[i], elevation[i], distance[i], level[i]))
+                point = (azimuth[i], elevation[i], distance[i], level[i])
+                if include_gps:
+                    point += (lons[i], lats[i])
+                run.append(point)
             else:
                 if len(run) > 1:
                     paths.append((kind, np.array(run)))
