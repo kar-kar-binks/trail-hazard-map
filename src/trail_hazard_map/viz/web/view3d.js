@@ -7,6 +7,7 @@ window.View3D = (() => {
   const waiting = new Map();
   const state = { canvas: null, gl: null, region: -1, data: null, target: [0, 0, 2500], dist: 5200, yaw: 0, pitch: 0.55, mode: "difficulty", walk: null, progress: 0, playing: false, photo: null, dirty: true };
   let terrainProgram, lineProgram, terrain, ribbons, narrow, billboard, markers, boxes, texture, heights, labels;
+  let snowFlags = null;
 
   function receive(n, data) {
     regions.set(n, data);
@@ -199,29 +200,58 @@ window.View3D = (() => {
   }
 
   function buildTrails() {
-    ribbons = ribbon(7, 7);
-    narrow = ribbon(1.6, 2.5);
+  for (const mesh of [ribbons, narrow]) {
+    if (!mesh) continue;
+    state.gl.deleteBuffer(mesh.position);
+    state.gl.deleteBuffer(mesh.tint);
   }
+  ribbons = ribbon(7, 7);
+  narrow = ribbon(1.6, 2.5);
+}
 
-  function ribbon(reach, lift) {
-    const gl = state.gl;
-    const position = [], tint = [];
-    for (const line of state.data.trails) {
-      const p = line.p, count = p.length / 3;
-      for (let i = 0; i + 1 < count; i++) {
-        const ax = p[3 * i], ay = p[3 * i + 1], bx = p[3 * i + 3], by = p[3 * i + 4];
-        const az = height(ax, ay) + lift, bz = height(bx, by) + lift;
-        const length = Math.hypot(bx - ax, by - ay) || 1;
-        const sx = -(by - ay) / length * reach, sy = (bx - ax) / length * reach;
-        const colour = state.mode === "official" ? OFFICIAL[line.k] : LEVELS[levelOf(Math.max(line.t[i], line.s[i]))];
-        for (const v of [[ax + sx, ay + sy, az], [ax - sx, ay - sy, az], [bx + sx, by + sy, bz], [bx + sx, by + sy, bz], [ax - sx, ay - sy, az], [bx - sx, by - sy, bz]]) {
-          position.push(...v);
-          tint.push(...colour);
-        }
+function ribbon(reach, lift) {
+const gl = state.gl;
+const position = [], tint = [];
+
+  for (const [lineIndex, line] of state.data.trails.entries()) {
+    const flags = snowFlags?.[lineIndex];
+    const p = line.p, count = p.length / 3;
+
+    for (let i = 0; i + 1 < count; i++) {
+      const ax = p[3 * i], ay = p[3 * i + 1];
+      const bx = p[3 * i + 3], by = p[3 * i + 4];
+      const az = height(ax, ay) + lift, bz = height(bx, by) + lift;
+      const length = Math.hypot(bx - ax, by - ay) || 1;
+      const sx = -(by - ay) / length * reach;
+      const sy = (bx - ax) / length * reach;
+
+      const base = state.mode === "official"
+        ? OFFICIAL[line.k]
+        : LEVELS[levelOf(Math.max(line.t[i], line.s[i]))];
+      const colour = flags?.[i] === 1 || flags?.[i + 1] === 1
+        ? [0.5, 0.87, 1]
+        : base;
+
+      for (const v of [
+        [ax + sx, ay + sy, az],
+        [ax - sx, ay - sy, az],
+        [bx + sx, by + sy, bz],
+        [bx + sx, by + sy, bz],
+        [ax - sx, ay - sy, az],
+        [bx - sx, by - sy, bz],
+      ]) {
+        position.push(...v);
+        tint.push(...colour);
       }
     }
-    return { position: buffer(gl, new Float32Array(position)), tint: buffer(gl, new Float32Array(tint)), count: position.length / 3 };
   }
+
+  return {
+    position: buffer(gl, new Float32Array(position)),
+    tint: buffer(gl, new Float32Array(tint)),
+    count: position.length / 3,
+  };
+}
 
   function setPhotos(list) {
     const gl = state.gl;
@@ -271,6 +301,7 @@ window.View3D = (() => {
       const data = await fetchRegion(n);
       state.region = n;
       state.data = data;
+      snowFlags = null;
       texture = null;
       buildTerrain();
       buildTrails();
@@ -287,6 +318,13 @@ window.View3D = (() => {
     state.pitch = 0.38;
     state.yaw = billboard ? billboard.heading * Math.PI / 180 : 0;
     state.dirty = true;
+  }
+
+  function setSnow(flags) {
+  if (snowFlags === flags) return;
+  snowFlags = flags;
+  if (state.data) buildTrails();
+  state.dirty = true;
   }
 
   function setMode(mode) {
@@ -602,5 +640,8 @@ window.View3D = (() => {
     state.dirty = true;
   }
 
-  return { setup, show, setMode, walkTrail, startWalk, seek, setHazards, receive, height, state };
+  return {
+  setup, show, setMode, setSnow, walkTrail, startWalk,
+  seek, setHazards, receive, height, state,
+};
 })();

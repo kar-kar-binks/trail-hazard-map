@@ -102,7 +102,7 @@ function startSnowWalk(photoId) {
 }
 
 function snowFlags(walk, photoId) {
-  if (!walk || !/^\d+$/.test(walk.anchor) || !/^\d+$/.test(photoId)) return Promise.resolve(null);
+  if (!walk) return Promise.resolve(null);
   if (!walk.requests.has(photoId)) {
     const request = fetch("api/snow", {
       method: "POST",
@@ -285,13 +285,20 @@ async function show(index) {
     for (const [x, y] of data.points) ctx.fillRect(x * k - 2, y * k - 2, 4, 4);
   }
   if ($("peaks").checked) drawPeaks(ctx, data, project, canvas.width, canvas.height);
+  if ($("snow").checked && $("trails").checked) {
   const walk = snowWalk;
-  if (walk && $("trails").checked) {
-    snowFlags(walk, meta.id).then(flags => {
-      if (render === photoRender && snowWalk === walk && $("trails").checked) {
-        drawSnow(ctx, data.trails, flags, project, 3 * scale);
-      }
-    });
+  const request = walk ?? { anchor: meta.id, requests: new Map() };
+
+  snowFlags(request, meta.id).then(flags => {
+    if (
+      render === photoRender &&
+      snowWalk === walk &&
+      $("snow").checked &&
+      $("trails").checked
+    ) {
+      drawSnow(ctx, data.trails, flags, project, 3 * scale);
+    }
+  });
   }
   const turn = data.compass && data.best ? ((data.best[0] - data.compass[0] + 540) % 360) - 180 : null;
   $("info").textContent = (String(meta.id).startsWith("upload") ? "Your photo. Heading " : "Photo " + meta.id + ". Heading ") + ((pose[0] + 360) % 360).toFixed(0) + "°" +
@@ -356,6 +363,7 @@ async function open3d() {
   routeLevels = null;
   $("passing").hidden = true;
   await View3D.show(showing.lat, showing.lon, PHOTOS, showing);
+  updateTerrainSnow();
   drawProfile(0);
 }
 
@@ -467,6 +475,7 @@ async function onFrame3d(state) {
 function startRoute(levels) {
   const walk = View3D.state.walk;
   routeLevels = levels;
+  updateTerrainSnow();
   passed = null;
   const origin = View3D.state.data;
   routePhotos = [];
@@ -513,6 +522,51 @@ $("pause").onclick = () => {
 
 $("scrub").oninput = () => { View3D.seek($("scrub").value / 1000); $("pause").textContent = "Play"; };
 
+let terrainSnowRequest = 0;
+
+async function updateTerrainSnow() {
+  const request = ++terrainSnowRequest;
+  const button = $("snow3d");
+  View3D.setSnow(null);
+
+  if (
+    button.getAttribute("aria-pressed") !== "true" ||
+    !View3D.state.data ||
+    !showing
+  ) return;
+
+  const region = View3D.state.region;
+  const anchor = snowWalk?.anchor ?? showing.meta.id;
+  const isCurrent = () =>
+    request === terrainSnowRequest &&
+    region === View3D.state.region &&
+    $("terrain").classList.contains("on");
+
+  try {
+    const response = await fetch("api/snow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        start_photo_id: anchor,
+        terrain_region: region,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Snow lookup failed.");
+    if (isCurrent()) View3D.setSnow(result.snow);
+  } catch (error) {
+    if (isCurrent()) $("hint").textContent = error.message;
+  }
+}
+
+$("snow3d").onclick = () => {
+  const button = $("snow3d");
+  const enabled = button.getAttribute("aria-pressed") !== "true";
+  button.setAttribute("aria-pressed", String(enabled));
+  button.classList.toggle("on", enabled);
+  updateTerrainSnow();
+};
+
 $("recolour").onclick = () => {
   const next = View3D.state.mode === "difficulty" ? "official" : "difficulty";
   View3D.setMode(next);
@@ -547,8 +601,8 @@ async function send(place) {
   if (reply.error) { $("status").textContent = reply.error; return; }
   $("where").hidden = true;
   $("status").textContent = "";
-  const id = "upload-" + Date.now();
-  const meta = { ...reply.meta, id, seq: id };
+  const meta = reply.meta;
+  const id = meta.id;
   uploads.set(id, reply.image);
   cache.set(id, reply.data);
   byId.set(id, PHOTOS.length);
@@ -700,7 +754,7 @@ document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#modes button").forEach(o => o.classList.toggle("on", o === b));
   show(current);
 });
-["hazards", "trails", "peaks", "ridge", "found"].forEach(id => $(id).onchange = () => show(current));
+["hazards", "trails","snow", "peaks", "ridge", "found"].forEach(id => $(id).onchange = () => show(current));
 $("prev").onclick = () => { stopWalk(); show(neighbour(-1)); };
 $("next").onclick = () => { stopWalk(); show(neighbour(1)); };
 $("play").onclick = () => {

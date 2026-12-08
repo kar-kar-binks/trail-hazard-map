@@ -1,20 +1,17 @@
-
+"""Snow flags from downloaded Sentinel-2 tiles for the photo overlay."""
 
 import functools
 import json
-import math
 import os
 import re
 import threading
-import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from pathlib import Path
 
 import numpy as np
 import torch
-from rasterio.io import MemoryFile
+import rasterio
 from rasterio.transform import rowcol
 from rasterio.warp import transform
 
@@ -23,90 +20,45 @@ from trail_hazard_map.learning.snow_model import RAW_BANDS, SnowUNet
 from .records import snow_data_dir
 
 
-TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
-PROCESS_URL = "https://sh.dataspace.copernicus.eu/process/v1"
-CRS84 = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
-PHOTO_ID = re.compile(r"[0-9]{1,24}")
-
-EVALSCRIPT = """//VERSION=3
-function setup() {
-  return {
-    input: ["B02", "B03", "B04", "B08", "B11", "SCL", "dataMask"],
-    output: {bands: 6, sampleType: "FLOAT32"}
-  };
-}
-function evaluatePixel(s) {
-  const clear = s.dataMask === 1 && [4, 5, 6, 11].includes(s.SCL);
-  return [s.B02, s.B03, s.B04, s.B08, s.B11, clear ? 1 : 0];
-}
-"""
+PHOTO_ID = re.compile(r"[0-9]{1,24}|upload-[0-9a-f]{32}")
+BAND_FILE = re.compile(
+    rf"(?:^|_)({'|'.join(RAW_BANDS)})(?:_\(Raw\))?(?:\(\d+\))?\.tiff?$", re.IGNORECASE
+)
+TILES_DIR = Path(__file__).resolve().parents[3] / "TrailHazard_Snow_Training" / "TrailGuard_snow_masks"
 
 
 class SnowUnavailable(Exception):
-    pass
+    """The server needs configuration before it can run inference."""
 
 
-def scene_request(day, lon, lat, radius_m, pixel_m):
+def local_band_paths(root, day):
+    """Read one set of raw bands for the starting photo's capture date."""
+    if not root.is_dir():
+        raise SnowUnavailable(f"Satellite tile folder not found: {root}")
 
+    folders = [
+        path for path in root.iterdir()
+        if path.is_dir() and (path.name == day or path.name.startswith(f"{day}_"))
+    ]
+    if not folders:
+        return None
+    if len(folders) > 1:
+        raise SnowUnavailable(f"Found more than one Sentinel-2 folder for {day}.")
+    folder = folders[0]
 
-    half_lat = radius_m / 111320
-    half_lon = half_lat / math.cos(math.radians(lat))
-    size = max(4, math.ceil(2 * radius_m / pixel_m))
-    if size > 2500:
-        raise SnowUnavailable("Snow request is too large. Reduce snow.radius_m or increase snow.pixel_m.")
-    return {
-        "input": {
-            "bounds": {
-                "bbox": [lon - half_lon, lat - half_lat, lon + half_lon, lat + half_lat],
-                "properties": {"crs": CRS84},
-            },
-            "data": [{
-                "type": "sentinel-2-l2a",
-                "dataFilter": {
-                    "timeRange": {"from": f"{day}T00:00:00Z", "to": f"{day}T23:59:59.999Z"},
-                    "mosaickingOrder": "leastCC",
-                },
-            }],
-        },
-        "output": {
-            "width": size,
-            "height": size,
-            "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}],
-        },
-        "evalscript": EVALSCRIPT,
-    }
-
-
-class SentinelClient:
-    def __init__(self):
-        self.token = None
-        self.expires = 0
-
-    def access_token(self):
-        if self.token and time.monotonic() < self.expires:
-            return self.token
-        client_id = os.environ.get("CDSE_CLIENT_ID")
-        client_secret = os.environ.get("CDSE_CLIENT_SECRET")
-        if not client_id or not client_secret:
-            raise SnowUnavailable("Set CDSE_CLIENT_ID and CDSE_CLIENT_SECRET on the server.")
-        form = urlencode({"grant_type": "client_credentials", "client_id": client_id,
-                         "client_secret": client_secret}).encode()
-        request = Request(TOKEN_URL, data=form,
-                          headers={"Content-Type": "application/x-www-form-urlencoded"})
-        with urlopen(request, timeout=20) as response:
-            token = json.load(response)
-        self.token = token["access_token"]
-        self.expires = time.monotonic() + max(0, int(token["expires_in"]) - 30)
-        return self.token
-
-    def fetch(self, payload):
-        request = Request(PROCESS_URL, data=json.dumps(payload).encode(), headers={
-            "Authorization": f"Bearer {self.access_token()}",
-            "Content-Type": "application/json",
-            "Accept": "image/tiff",
-        })
-        with urlopen(request, timeout=60) as response:
-            return response.read()
+    bands = {}
+    for path in folder.iterdir():
+        match = BAND_FILE.search(path.name) if path.is_file() else None
+        if not match:
+            continue
+        band = match[1].upper()
+        if band in bands:
+            raise SnowUnavailable(f"{folder.name}: found more than one {band} TIFF for {day}.")
+        bands[band] = path
+    missing = [name for name in RAW_BANDS if name not in bands]
+    if missing:
+        raise SnowUnavailable(f"{folder.name}: missing raw bands {', '.join(missing)}.")
+    return tuple(bands[name] for name in RAW_BANDS)
 
 
 @dataclass
@@ -137,20 +89,23 @@ class SnowGrid:
 
 
 class SnowService:
-    def __init__(self, cfg):
+    def __init__(self, cfg, upload_photo=None):
         settings = cfg.get("snow", {})
         self.directory = snow_data_dir(cfg)
-        self.radius = float(settings.get("radius_m", cfg["overlay"]["trail_radius_m"]))
-        self.pixel_m = float(settings.get("pixel_m", 14))
+        self.upload_photo = upload_photo
         self.threshold = float(settings.get("threshold", .5))
-        if self.radius <= 0 or self.pixel_m <= 0 or not 0 <= self.threshold <= 1:
-            raise SnowUnavailable("Set positive snow radius and pixel size and a threshold between 0 and 1.")
-        self.client = SentinelClient()
+        if not 0 <= self.threshold <= 1:
+            raise SnowUnavailable("Set snow.threshold between 0 and 1.")
         self.lock = threading.Lock()
 
     def photo(self, photo_id):
         if not isinstance(photo_id, str) or not PHOTO_ID.fullmatch(photo_id):
-            raise ValueError("Expected a Mapillary photo ID.")
+            raise ValueError("Expected a valid photo ID.")
+        if photo_id.startswith("upload-"):
+            photo = self.upload_photo(photo_id) if self.upload_photo else None
+            if photo is None:
+                raise FileNotFoundError("Uploaded photo is no longer in this server session.")
+            return photo
         return json.loads((self.directory / f"{photo_id}.json").read_text())
 
     @functools.cached_property
@@ -160,7 +115,7 @@ class SnowService:
             raise SnowUnavailable("Set TRAILGUARD_SNOW_CHECKPOINT to a trained five-band checkpoint.")
         weights = torch.load(path, map_location="cpu", weights_only=True)
         if tuple(weights.get("layers", RAW_BANDS)) != RAW_BANDS or len(weights["mean"]) != len(RAW_BANDS):
-            raise SnowUnavailable("Train the checkpoint with --raw-only to match the fetched bands.")
+            raise SnowUnavailable("Train the checkpoint with --raw-only to match the downloaded bands.")
         model = SnowUNet()
         model.load_state_dict(weights["weights"])
         model.eval()
@@ -169,37 +124,46 @@ class SnowService:
         return model, mean, scale
 
     @functools.lru_cache(maxsize=8)
-    def grid_for(self, day, lon, lat):
-        payload = scene_request(day, lon, lat, self.radius, self.pixel_m)
-        model, mean, scale = self.checkpoint
-        with MemoryFile(self.client.fetch(payload)) as memory, memory.open() as image:
-            if image.count != 6 or image.crs is None:
-                raise RuntimeError("Sentinel did not return the expected bands and validity mask.")
-            pixels = image.read(out_dtype="float32")
-            crs, affine = image.crs, image.transform
-        inputs = pixels[:5]
-        valid = (pixels[5] == 1) & np.isfinite(inputs).all(axis=0)
+    def grid_for(self, paths):
+        layers = []
+        for path in paths:
+            with rasterio.open(path) as band:
+                grid = band.crs, band.transform, band.shape
+                if not layers:
+                    reference = grid
+                if band.count != 1 or grid != reference:
+                    raise SnowUnavailable("The five raw bands must be single-band TIFFs on the same grid.")
+                layers.append(band.read(1, masked=True, out_dtype="float32").filled(np.nan))
+        inputs = np.stack(layers)
+        valid = np.isfinite(inputs).all(axis=0)
         if not valid.any():
             return None
+        model, mean, scale = self.checkpoint
         normalized = (inputs - mean) / scale
         normalized[:, ~valid] = 0
         with torch.inference_mode():
             logits = model(torch.from_numpy(normalized[None]))
             scores = logits.softmax(dim=1)[0, 1].numpy()
         scores[~valid] = np.nan
+        crs, affine, _ = reference
         return SnowGrid(scores, crs, affine)
 
     def flags(self, start_photo_id, view_photo_id):
         anchor = self.photo(start_photo_id)
         view = anchor if start_photo_id == view_photo_id else self.photo(view_photo_id)
-        runs = view["trail_gps"]
-        captured_at = anchor.get("captured_at")
-        if not captured_at or not runs:
-            return [[None] * len(run) for run in runs]
-        day = datetime.fromtimestamp(captured_at / 1000, tz=timezone.utc).date()
+        return self.flags_for_runs(anchor, view["trail_gps"])
 
+    def flags_for_runs(self, anchor, runs):
+        captured_at = anchor.get("captured_at")
+        day = anchor.get("capture_day")
+        if not day and captured_at:
+            day = datetime.fromtimestamp(captured_at / 1000, tz=timezone.utc).date().isoformat()
+        if not day or not runs:
+            return [[None] * len(run) for run in runs]
+        paths = local_band_paths(TILES_DIR, day)
+        # Cache inference by tile so advancing the walk only samples new points.
         with self.lock:
-            grid = self.grid_for(day, anchor["lon"], anchor["lat"])
+            grid = self.grid_for(paths) if paths else None
         if grid is None:
             return [[None] * len(run) for run in runs]
         return grid.flags(runs, self.threshold)
