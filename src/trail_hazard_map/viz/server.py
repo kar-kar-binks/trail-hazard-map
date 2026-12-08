@@ -108,8 +108,9 @@ class Registrar:
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    def __init__(self, *args, registrar=None, **kwargs):
+    def __init__(self, *args, registrar=None, snow_service=None, **kwargs):
         self.registrar = registrar
+        self.snow_service = snow_service
         super().__init__(*args, **kwargs)
 
     def reply(self, status, body):
@@ -121,6 +122,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_POST(self):
+        if self.path == "/api/snow" and self.snow_service is not None:
+            return self.reply_snow()
         if self.path != "/api/register" or self.headers.get("Content-Type") != "application/json":
             return self.reply(404, {"error": "not found"})
         length = int(self.headers.get("Content-Length", 0))
@@ -136,16 +139,52 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.reply(400, {"error": "That file could not be read as a photo."})
         self.reply(200, result)
 
+    def reply_snow(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if self.headers.get_content_type() != "application/json" or not 0 < length <= 4096:
+                raise ValueError
+            body = json.loads(self.rfile.read(length))
+            start_id, view_id = body["start_photo_id"], body["view_photo_id"]
+        except (ValueError, TypeError, KeyError):
+            return self.reply(400, {"error": "Expected start_photo_id and view_photo_id."})
+
+        try:
+            from .snow import SnowUnavailable
+        except ModuleNotFoundError:
+            return self.reply(503, {"error": "Install the project's snow extra on the server."})
+        try:
+            return self.reply(200, {"snow": self.snow_service().flags(start_id, view_id)})
+        except FileNotFoundError:
+            return self.reply(404, {"error": "Photo snow metadata is missing. Rebuild the app."})
+        except SnowUnavailable as problem:
+            return self.reply(503, {"error": str(problem)})
+        except ValueError:
+            return self.reply(400, {"error": "Invalid photo ID or snow input."})
+        except (OSError, RuntimeError) as problem:
+            self.log_error("snow lookup failed: %s", type(problem).__name__)
+            return self.reply(502, {"error": "Could not get satellite snow data."})
+
 
 def serve(cfg, port, lan):
     made = {}
+    snow_lock = threading.Lock()
 
     def registrar():
         if "value" not in made:
             made["value"] = Registrar(cfg)
         return made["value"]
 
-    handler = functools.partial(Handler, directory=str(cfg["app"]["folder"]), registrar=registrar)
+    def snow_service():
+        from .snow import SnowService
+
+        with snow_lock:
+            if "snow" not in made:
+                made["snow"] = SnowService(cfg)
+            return made["snow"]
+
+    handler = functools.partial(Handler, directory=str(cfg["app"]["folder"]), registrar=registrar,
+                                snow_service=snow_service)
     host = "0.0.0.0" if lan else "127.0.0.1"
     with http.server.ThreadingHTTPServer((host, port), handler) as server:
         print(f"TrailGuard on http://{'<this computer>' if lan else host}:{port}", flush=True)
