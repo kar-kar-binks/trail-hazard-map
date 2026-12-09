@@ -13,6 +13,7 @@ def _c2c_rows(path: Path) -> pd.DataFrame:
     if not Path(path).exists():
         return pd.DataFrame()
     df = read_table(path).copy()
+    has_photo = df["has_c2c_photo"].fillna(False) if "has_c2c_photo" in df.columns else False
     return pd.DataFrame(
         {
             "sample_id": "c2c_" + df["document_id"].astype(str),
@@ -35,10 +36,84 @@ def _c2c_rows(path: Path) -> pd.DataFrame:
             "photo_id": pd.NA,
             "photo_path": pd.NA,
             "has_gps": df["lat"].notna() & df["lon"].notna(),
-            "has_photo": False,
+            "has_photo": has_photo,
             "has_weather_obs": df["wx_temp_c"].notna() if "wx_temp_c" in df.columns else False,
             "has_condition_label": df["condition_rating"].notna()
             | (df["slf_danger_level"].notna() if "slf_danger_level" in df.columns else False),
+        }
+    )
+
+
+def _c2c_outing_photo_rows(path: Path) -> pd.DataFrame:
+    if not Path(path).exists():
+        return pd.DataFrame()
+    df = read_table(path).copy()
+    if "downloaded" in df.columns:
+        df = df[df["downloaded"].fillna(False)]
+    return pd.DataFrame(
+        {
+            "sample_id": "c2c_photo_" + df["photo_id"].astype(str),
+            "source": "camptocamp_photo",
+            "sample_type": "outing_photo",
+            "date": pd.to_datetime(df.get("captured_at"), errors="coerce").fillna(
+                pd.to_datetime(df.get("outing_date"), errors="coerce")
+            ),
+            "lat": df.get("lat"),
+            "lon": df.get("lon"),
+            "country": df.get("country"),
+            "title": df.get("title"),
+            "terrain_class": pd.NA,
+            "condition_rating": df.get("condition_rating"),
+            "condition_rating_ord": df.get("condition_rating_ord"),
+            "weather_text": df.get("weather_text"),
+            "conditions_text": df.get("conditions_text"),
+            "slf_danger_level": np.nan,
+            "wx_temp_c": df.get("wx_temp_c") if "wx_temp_c" in df.columns else np.nan,
+            "wx_precip_mm": df.get("wx_precip_mm") if "wx_precip_mm" in df.columns else np.nan,
+            "wx_snowfall_cm": df.get("wx_snowfall_cm") if "wx_snowfall_cm" in df.columns else np.nan,
+            "photo_id": df.get("photo_id"),
+            "photo_path": df.get("photo_path"),
+            "has_gps": df["lat"].notna() & df["lon"].notna(),
+            "has_photo": True,
+            "has_weather_obs": df["wx_temp_c"].notna() if "wx_temp_c" in df.columns else False,
+            "has_condition_label": df.get("condition_rating").notna()
+            if "condition_rating" in df.columns
+            else False,
+        }
+    )
+
+
+def _mapillary_near_rows(path: Path) -> pd.DataFrame:
+    if not Path(path).exists():
+        return pd.DataFrame()
+    df = read_table(path).copy()
+    return pd.DataFrame(
+        {
+            "sample_id": "mly_near_" + df["photo_id"].astype(str),
+            "source": "mapillary_near_outing",
+            "sample_type": "trail_photo",
+            "date": pd.to_datetime(df.get("captured_at"), errors="coerce"),
+            "lat": df.get("lat"),
+            "lon": df.get("lon"),
+            "country": df.get("country"),
+            "title": pd.NA,
+            "terrain_class": pd.NA,
+            "condition_rating": df.get("condition_rating"),
+            "condition_rating_ord": df.get("condition_rating_ord"),
+            "weather_text": df.get("weather_text") if "weather_text" in df.columns else pd.NA,
+            "conditions_text": df.get("conditions_text") if "conditions_text" in df.columns else pd.NA,
+            "slf_danger_level": np.nan,
+            "wx_temp_c": df.get("wx_temp_c") if "wx_temp_c" in df.columns else np.nan,
+            "wx_precip_mm": df.get("wx_precip_mm") if "wx_precip_mm" in df.columns else np.nan,
+            "wx_snowfall_cm": df.get("wx_snowfall_cm") if "wx_snowfall_cm" in df.columns else np.nan,
+            "photo_id": df.get("photo_id"),
+            "photo_path": pd.NA,
+            "has_gps": df["lat"].notna() & df["lon"].notna(),
+            "has_photo": True,
+            "has_weather_obs": df["wx_temp_c"].notna() if "wx_temp_c" in df.columns else False,
+            "has_condition_label": df.get("condition_rating").notna()
+            if "condition_rating" in df.columns
+            else False,
         }
     )
 
@@ -142,9 +217,17 @@ def assemble_training_samples(force=False):
     if not c2c_path.exists():
         c2c_path = PROCESSED / "camptocamp_outings.parquet"
     photo_path = PROCESSED / "matched_ground_truth_conditions.parquet"
+    c2c_photo_path = PROCESSED / "camptocamp_outing_photos.parquet"
+    mly_near_path = PROCESSED / "mapillary_near_outings.parquet"
     netc_path = PROCESSED / "netc_reports.parquet"
 
-    parts = [_c2c_rows(c2c_path), _photo_rows(photo_path), _netc_rows(netc_path)]
+    parts = [
+        _c2c_rows(c2c_path),
+        _photo_rows(photo_path),
+        _c2c_outing_photo_rows(c2c_photo_path),
+        _mapillary_near_rows(mly_near_path),
+        _netc_rows(netc_path),
+    ]
     parts = [p for p in parts if len(p)]
     if not parts:
         raise FileNotFoundError("no source tables found to assemble training samples")
@@ -162,7 +245,9 @@ def assemble_training_samples(force=False):
         "out": str(out_parquet),
         "n_samples": len(train),
         "n_camptocamp": int((train["source"] == "camptocamp").sum()),
-        "n_photos": int((train["sample_type"] == "trail_photo").sum()),
+        "n_camptocamp_photos": int((train["source"] == "camptocamp_photo").sum()),
+        "n_mapillary_near": int((train["source"] == "mapillary_near_outing").sum()),
+        "n_photos": int(train["sample_type"].isin(["trail_photo", "outing_photo"]).sum()),
         "n_netc": int((train["source"] == "newenglandtrailconditions").sum()),
         "n_with_gps": int(train["has_gps"].sum()),
         "n_with_condition_label": int(train["has_condition_label"].sum()),

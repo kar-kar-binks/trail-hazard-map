@@ -22,6 +22,15 @@ logs/
 data/raw/
 data/interim/
 data/processed/mapillary_thumbs/
+data/processed/camptocamp_outing_photos.csv
+data/processed/mapillary_near_outings.csv
+data/processed/training_samples.csv
+data/processed/hiking_region_aois.csv
+data/processed/photos_matched_segments.csv
+data/processed/osm_aoi_ingest_report.csv
+data/processed/osm_segments_europe.gpkg
+data/processed/osm_segments_europe.parquet
+data/processed/osm_segments_europe_meta.parquet
 data/processed/segments_labeled.gpkg
 data/processed/ground_truth.*
 data/processed/segments_labeled.parquet
