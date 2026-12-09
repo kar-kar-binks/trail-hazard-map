@@ -1,0 +1,7 @@
+segment_id,osmid,name,highway,swiss_class,label_swiss,sac_scale,label_sac,join_dist_m,label_conflict,length_m
+mattertal_pilot_0000000,8046011,Planetenweg,path,Wanderweg,0.0,,,0.0,False,49.58805020147514
+mattertal_pilot_0000001,8046011,Planetenweg,path,Wanderweg,0.0,,,0.0,False,49.58805020185023
+mattertal_pilot_0000035,23400013,,path,Bergwanderweg,1.0,mountain_hiking,0.0,0.0,False,34.05259335579419
+mattertal_pilot_0000062,25790193,,path,Bergwanderweg,1.0,mountain_hiking,0.0,0.0,False,49.66324478030595
+mattertal_pilot_0000908,39362557,,path,Alpinwanderweg,2.0,mountain_hiking,0.0,0.0,True,49.24124589446417
+mattertal_pilot_0000909,39362557,,path,Alpinwanderweg,2.0,mountain_hiking,0.0,0.0,True,49.241245894398745
