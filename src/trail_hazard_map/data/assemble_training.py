@@ -207,6 +207,81 @@ def _netc_rows(path: Path) -> pd.DataFrame:
     )
 
 
+def _us_photo_rows(path: Path) -> pd.DataFrame:
+    if not Path(path).exists():
+        return pd.DataFrame()
+    df = read_table(path).copy()
+    if df.empty:
+        return pd.DataFrame()
+    return pd.DataFrame(
+        {
+            "sample_id": "us_photo_" + df["photo_id"].astype(str),
+            "source": "us_" + df["source"].astype(str),
+            "sample_type": "trail_photo",
+            "date": pd.to_datetime(df.get("capture_date"), errors="coerce"),
+            "lat": df.get("lat"),
+            "lon": df.get("lon"),
+            "country": "United States",
+            "title": df.get("name"),
+            "terrain_class": df.get("terrain_class"),
+            "condition_rating": pd.NA,
+            "condition_rating_ord": np.nan,
+            "weather_text": pd.NA,
+            "conditions_text": pd.NA,
+            "slf_danger_level": np.nan,
+            "wx_temp_c": df.get("wx_temp_c") if "wx_temp_c" in df.columns else np.nan,
+            "wx_precip_mm": df.get("wx_precip_mm") if "wx_precip_mm" in df.columns else np.nan,
+            "wx_snowfall_cm": df.get("wx_snowfall_cm") if "wx_snowfall_cm" in df.columns else np.nan,
+            "photo_id": df.get("photo_id"),
+            "photo_path": df.get("photo_path"),
+            "has_gps": df["lat"].notna() & df["lon"].notna(),
+            "has_photo": df.get("downloaded").fillna(True) if "downloaded" in df.columns else True,
+            "has_weather_obs": df["wx_temp_c"].notna() if "wx_temp_c" in df.columns else False,
+            "has_condition_label": False,
+        }
+    )
+
+
+def _us_condition_rows(path: Path) -> pd.DataFrame:
+    if not Path(path).exists():
+        return pd.DataFrame()
+    df = read_table(path).copy()
+    if df.empty:
+        return pd.DataFrame()
+    # NETC is already ingested by _netc_rows; add non-NETC US condition sources here.
+    df = df[df["source"] != "newenglandtrailconditions"].copy()
+    if df.empty:
+        return pd.DataFrame()
+    return pd.DataFrame(
+        {
+            "sample_id": df["cond_id"].astype(str),
+            "source": df["source"].astype(str),
+            "sample_type": "trail_condition_report",
+            "date": pd.to_datetime(df.get("date"), errors="coerce"),
+            "lat": df.get("lat"),
+            "lon": df.get("lon"),
+            "country": "United States",
+            "title": df.get("title"),
+            "terrain_class": pd.NA,
+            "condition_rating": df.get("condition_rating"),
+            "condition_rating_ord": df.get("condition_rating_ord"),
+            "weather_text": df.get("weather_text"),
+            "conditions_text": df.get("conditions_text"),
+            "slf_danger_level": df.get("avy_danger_level") if "avy_danger_level" in df.columns else np.nan,
+            "wx_temp_c": df.get("wx_temp_c") if "wx_temp_c" in df.columns else np.nan,
+            "wx_precip_mm": df.get("wx_precip_mm") if "wx_precip_mm" in df.columns else np.nan,
+            "wx_snowfall_cm": df.get("wx_snowfall_cm") if "wx_snowfall_cm" in df.columns else np.nan,
+            "photo_id": pd.NA,
+            "photo_path": pd.NA,
+            "has_gps": df["lat"].notna() & df["lon"].notna(),
+            "has_photo": False,
+            "has_weather_obs": df["wx_temp_c"].notna() if "wx_temp_c" in df.columns else False,
+            "has_condition_label": df["condition_rating_ord"].notna()
+            | (df["avy_danger_level"].notna() if "avy_danger_level" in df.columns else False),
+        }
+    )
+
+
 def assemble_training_samples(force=False):
     ensure_dirs()
     out_parquet = PROCESSED / "training_samples.parquet"
@@ -220,6 +295,8 @@ def assemble_training_samples(force=False):
     c2c_photo_path = PROCESSED / "camptocamp_outing_photos.parquet"
     mly_near_path = PROCESSED / "mapillary_near_outings.parquet"
     netc_path = PROCESSED / "netc_reports.parquet"
+    us_photo_path = PROCESSED / "us_matched_ground_truth_qc_pass.parquet"
+    us_cond_path = PROCESSED / "us_conditions.parquet"
 
     parts = [
         _c2c_rows(c2c_path),
@@ -227,6 +304,8 @@ def assemble_training_samples(force=False):
         _c2c_outing_photo_rows(c2c_photo_path),
         _mapillary_near_rows(mly_near_path),
         _netc_rows(netc_path),
+        _us_photo_rows(us_photo_path),
+        _us_condition_rows(us_cond_path),
     ]
     parts = [p for p in parts if len(p)]
     if not parts:
