@@ -78,6 +78,19 @@ WEATHER_ANCHORS_WORLD = (
     (44.16, -71.68, "franconia_us"),
     (44.32, -71.00, "carter_us"),
     (45.90, -68.92, "katahdin_us"),
+    (44.11, -73.92, "adirondacks_us"),
+    (35.61, -83.49, "smokies_us"),
+    (38.53, -78.44, "shenandoah_us"),
+    (40.34, -105.68, "rmnp_co_us"),
+    (37.81, -107.66, "san_juans_co_us"),
+    (40.58, -111.65, "wasatch_ut_us"),
+    (43.74, -110.80, "tetons_wy_us"),
+    (48.70, -113.72, "glacier_mt_us"),
+    (46.85, -121.76, "rainier_wa_us"),
+    (45.37, -121.70, "mt_hood_or_us"),
+    (37.75, -119.59, "yosemite_ca_us"),
+    (36.58, -118.29, "whitney_ca_us"),
+    (36.06, -112.14, "grand_canyon_az_us"),
 )
 
 # White Mountains / NE peak centroids for NETC GPS join (name substring -> lat, lon)

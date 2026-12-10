@@ -33,6 +33,7 @@ def main(argv=None):
             "ingest-osm-aois",
             "match-photos-segments",
             "enrich-photo-weather",
+            "build-us",
         ],
     )
     ap.add_argument("--config", default="config.yaml")
@@ -156,6 +157,16 @@ def main(argv=None):
         from trail_hazard_map.data.enrich_photo_weather import enrich_photo_weather
 
         enrich_photo_weather(force=True, assemble=args.assemble)
+        return 0
+    if args.stage == "build-us":
+        from trail_hazard_map.data.build_us_dataset import build_us_dataset
+
+        build_us_dataset(
+            aoi_ids=args.aoi_ids,
+            force=args.force,
+            max_download=args.max_photos if args.max_photos > 0 else 25000,
+            assemble=not args.no_unify,
+        )
         return 0
     if args.stage == "match":
         from .data.match import match

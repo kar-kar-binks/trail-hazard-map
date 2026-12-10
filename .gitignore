@@ -48,3 +48,9 @@ data/manifests/
 *.part
 *.zip
 tools/_run_expand_*
+data/processed/us_photos/
+data/processed/us_segments_labeled.*
+data/processed/us_matched_ground_truth_qc_pass.*
+data/processed/us_conditions.*
+data/processed/us_aoi_ingest_report.csv
+
