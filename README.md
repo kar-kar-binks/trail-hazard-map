@@ -26,10 +26,10 @@ Third-party: NumPy, SciPy, Pillow, Matplotlib, PyTorch and Transformers (frozen 
 ## Run
 
 ```bash
-uv sync --extra dev --extra snow
-.venv/bin/trail-hazard-map fetch
-.venv/bin/trail-hazard-map all
-.venv/bin/python -m pytest -q tests
+uv sync --extra dev --extra snow &&
+.venv/bin/trail-hazard-map all &&
+.venv/bin/python -m pytest -q tests &&
+TRAILGUARD_SNOW_CHECKPOINT="$PWD/snow_cnn_raw.pt" .venv/bin/trail-hazard-map serve
 ```
 
 `fetch` needs a free Mapillary token in a file named `.env` (ignored by git) as `MAPILLARY_TOKEN='MLY|...'`. Settings are in `config.yaml`. Open the address that `serve` prints. Add `--lan` to open it from a phone on the same network; anyone on that network can then upload to it.
