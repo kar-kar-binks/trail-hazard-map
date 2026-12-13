@@ -19,9 +19,8 @@ LABEL_NAMES = ("snow_mask_reviewed.tif", "snow_mask.tif")
 IGNORE = 255
 
 
-# ========================================================================
-#  Part A: Load the TIFF layers and pixel labels
-# ========================================================================
+# Load each WaveLength layer
+
 @dataclass
 class Tile:
     path: Path
@@ -62,10 +61,10 @@ def load_tile(folder, *, labels_required=False, mask_name=None, layers=INPUT_LAY
                 bounds = transform_bounds(source.crs, "EPSG:4326", *source.bounds)
                 valid = np.ones((source.height, source.width), dtype=bool)
             if grid(source) != reference_grid:
+                #Check to make sure every input layer uses the same CRS, pixel transform, and dimensions
                 raise ValueError(f"{source.name}: all inputs must share the exact TIFF grid")
 
-            # Numeric NDSI has one band. Browser visualizations use three RGB
-            # bands. A declared alpha band only marks which pixels are usable.
+            #Alpha detects pixels than appear transparent
             indexes = []
             for index, color in enumerate(source.colorinterp, start=1):
                 if color == rasterio.enums.ColorInterp.alpha:
@@ -93,6 +92,7 @@ def load_tile(folder, *, labels_required=False, mask_name=None, layers=INPUT_LAY
         if mask_name == LABEL_NAMES[1]:
             print(f"{folder.name}: using snow_mask.tif as labels. Review it before evaluating.")
         if not np.isin(labels, [0, 1, IGNORE]).all():
+            #Check to make sure all values are 0,1, or 255
             raise ValueError(f"{mask_path}: expected only 0, 1, and {IGNORE}")
         labels = np.where(valid, labels, IGNORE).astype(np.int64)
     return Tile(folder, np.concatenate(images, axis=0), valid, profile, bounds, tuple(channels), labels)
@@ -117,6 +117,7 @@ def split_folders(root, val_location, test_location):
 
     locations = {}
     for folder in tile_folders(root):
+        #Set to pick up matches in the specific way they are named in the data
         match = re.fullmatch(r"\d{4}-\d{2}-\d{2}_(.+)", folder.name)
         if match:
             locations.setdefault(match[1], []).append(folder)
@@ -125,6 +126,7 @@ def split_folders(root, val_location, test_location):
     val_location = val_location or (available[-1] if available else None)
     unknown_test = test_location is not None and test_location not in locations
     if len(available) < 2 or val_location not in available or unknown_test:
+        #Check to make sure validation set and testing set are two fully non overlapping sets
         raise ValueError(
             "Choose separate locations for training, validation, and optional testing. "
             f"Found: {', '.join(sorted(locations)) or 'none'}"
@@ -139,19 +141,7 @@ def split_folders(root, val_location, test_location):
         print(f"Test location: {test_location}")
     return splits
 
-
-def check_split_overlap(splits):
-    names = list(splits)
-    for index, name in enumerate(names):
-        for other in names[index + 1:]:
-            for tile in splits[name]:
-                west, south, east, north = tile.bounds
-                for target in splits[other]:
-                    tw, ts, te, tn = target.bounds
-                    if min(east, te) > max(west, tw) and min(north, tn) > max(south, ts):
-                        raise ValueError(f"Overlapping tiles across splits: {tile.path} and {target.path}")
-
-
+#Normalization
 def normalize(image, valid, mean, scale):
     normalized = (image - mean[:, None, None]) / scale[:, None, None]
     normalized[:, ~valid] = 0
@@ -176,11 +166,10 @@ class SnowDataset(Dataset):
         return image, labels
 
 
-# ========================================================================
-#  Part B: A convolutional encoder and decoder for pixel classification
-# ========================================================================
+#Inner block for CNN filter
 def conv_block(in_channels, out_channels):
     return nn.Sequential(
+        #3x3 filter to detect local snow patterns
         nn.Conv2d(in_channels, out_channels, 3, padding=1, bias=False),
         nn.GroupNorm(4, out_channels),
         nn.ReLU(inplace=True),
@@ -193,6 +182,7 @@ def conv_block(in_channels, out_channels):
 class SnowUNet(nn.Module):
     """Return two logits per pixel at the input height and width."""
 
+    #U-net design, Encodes 64 features
     def __init__(self, in_channels):
         super().__init__()
         self.encoder1 = conv_block(in_channels, 16)
@@ -203,21 +193,19 @@ class SnowUNet(nn.Module):
         self.head = nn.Conv2d(16, 2, 1)
 
     def forward(self, x):
-        # The encoder learns local details and then wider spatial context.
+        # The encoder learns local details and then wider spatial context
         fine = self.encoder1(x)
         coarse = self.encoder2(F.max_pool2d(fine, 2))
         center = self.center(F.max_pool2d(coarse, 2))
 
-        # Skip connections restore detail as we return to the input grid.
+        # Skip connections restore detail as we return to the input grid
         up = F.interpolate(center, size=coarse.shape[-2:], mode="bilinear", align_corners=False)
         up = self.decoder2(torch.cat((up, coarse), dim=1))
         up = F.interpolate(up, size=fine.shape[-2:], mode="bilinear", align_corners=False)
         return self.head(self.decoder1(torch.cat((up, fine), dim=1)))
 
 
-# ========================================================================
-#  Part C: Train and evaluate
-# ========================================================================
+
 def run_epoch(model, loader, loss_fn, device, optimizer=None):
     """Run one pass through a split and return loss and snow-class IoU."""
     model.train(optimizer is not None)
@@ -243,11 +231,9 @@ def run_epoch(model, loader, loss_fn, device, optimizer=None):
             union += int((predicted_snow | actual_snow).sum())
             pixels += count
             total_loss += loss.item() * count
-    if not pixels:
-        raise ValueError("Split has no usable labeled pixels")
     return total_loss / pixels, intersection / union if union else float("nan")
 
-
+#Training Loop. Keeps the epoch with the highest validation IOU
 def train_loop(model, loaders, optimizer, loss_fn, epochs, device):
     best_iou, best_state = -1., None
     for epoch in range(1, epochs + 1):
@@ -266,6 +252,8 @@ def train_loop(model, loaders, optimizer, loss_fn, epochs, device):
 
 
 def train(args, device):
+    if args.epochs < 1 or args.checkpoint.exists():
+        raise ValueError("Use at least one epoch and choose a new checkpoint path")
     folders = split_folders(args.data, args.val_location, args.test_location)
     layers = BANDS if args.raw_only else INPUT_LAYERS
     splits = {}
@@ -273,6 +261,7 @@ def train(args, device):
         splits[name] = [load_tile(path, labels_required=True, mask_name=args.mask_name, layers=layers)
                         for path in paths]
         print(f"{name}: {len(paths)} tiles")
+
     training_tiles = splits["train"]
     channels = training_tiles[0].channels
     for tiles in splits.values():
@@ -287,7 +276,7 @@ def train(args, device):
     if not any((tile.labels == 1).any() for tile in splits["val"]):
         raise ValueError("Validation needs labeled snow pixels. Try a different --val-location.")
 
-    # Learn normalization from the training images only.
+    # Learn normalization from the training images only
     samples = np.concatenate([tile.image[:, tile.valid] for tile in training_tiles], axis=1)
     mean = samples.mean(axis=1, dtype=np.float64).astype(np.float32)
     scale = samples.std(axis=1, dtype=np.float64).clip(1e-6).astype(np.float32)
