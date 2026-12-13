@@ -44,6 +44,7 @@ Uploading uses the location and compass heading stored in the photo. Without a l
 | Yellow | moderate |
 | Orange | hard |
 | Red | severe |
+| Blue| snow covered |
 
 The estimate comes from a 30 m terrain model, so it cannot see features smaller than that, and photo hazards only exist where there is a photo. Neither has been checked against hand labels. The app can also show the official swisstopo categories.
 
