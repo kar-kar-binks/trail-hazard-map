@@ -26,10 +26,9 @@ Third-party: NumPy, SciPy, Pillow, Matplotlib, PyTorch and Transformers (frozen 
 ## Run
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra snow
 .venv/bin/trail-hazard-map fetch
 .venv/bin/trail-hazard-map all
-.venv/bin/trail-hazard-map serve
 .venv/bin/python -m pytest -q tests
 ```
 
