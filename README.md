@@ -49,7 +49,7 @@ The estimate comes from a 30 m terrain model, so it cannot see features smaller 
 
 ## Evaluation
 
-Photo sequences are split into development and test walks; settings were chosen on development walks only. `trail-hazard-map evaluate --split test` compares the relative rotation between photos of one walk, measured from image features, with the rotation implied by each method. This measures consistency, not absolute accuracy. The app's Label tab collects hand-marked summits and skylines for an absolute check.
+Photo sequences are split into development and test walks and the settings were chosen on the walks in the development set only. `trail-hazard-map evaluate --split test` compares the relative rotation between photos of one walk (measured from image features). The app's Label tab collects hand-marked summits and skylines to check for correctness.
 
 ## Documents
 
