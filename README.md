@@ -2,7 +2,7 @@
 
 ![Upload a photo, watch the overlay appear, then walk the trail in 3D](assets/demo.gif)
 
-**What am I looking at, and what is the trail like?** Give TrailGuard a hiking photo from the western Swiss Alps. It works out which way the camera pointed by matching the mountain skyline to a 3D terrain model, draws trails and summit names on the photo, marks things on the path, and lets you walk the trail in 3D.
+**What am I looking at, and what is the trail like?** Give TrailGuard a hiking photo. It works out which way the camera pointed by matching the mountain skyline to a 3D terrain model, draws trails and summit names on the photo, marks things on the path, and lets you walk the trail in 3D.
 
 CSCI 1430 final project: Mingxin (Bowen) Liu, Kartik Shrivastava, Noah Kaufman.
 
@@ -35,7 +35,7 @@ TRAILGUARD_SNOW_CHECKPOINT="$PWD/snow_cnn_raw.pt" \
 
 Uploading uses the location and compass heading stored in the photo. Without a location, the app asks for one.
 
-For European and U.S. uploads, point `trails.regional_maps` in `config.yaml` at the saved trail GeoPackages. The app looks up nearby trails by GPS and downloads only the Copernicus elevation tiles it needs. It reuses tiles in `data/dem/` on later uploads. [Copernicus elevation data](https://registry.opendata.aws/copernicus-dem/)
+For other Euorpean and U.S. regions, point `trails.regional_maps` in `config.yaml` at the saved trail GeoPackages. The app looks up nearby trails by GPS and downloads only the Copernicus elevation tiles it needs. It reuses tiles in `data/dem/` on later uploads.
 
 ## Colours
 
