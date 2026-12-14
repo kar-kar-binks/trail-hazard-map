@@ -6,8 +6,6 @@
 
 CSCI 1430 final project: Mingxin (Bowen) Liu, Kartik Shrivastava, Noah Kaufman.
 
-Difficulty colours and hazard boxes are experimental estimates, not safety advice.
-
 ## What it does
 
 | Step | How | Code |
@@ -55,7 +53,7 @@ Photo sequences are split into development and test walks; settings were chosen 
 
 ## Documents
 
-`progressreport.tex` is current. The files in `report/` describe an earlier version of the project and are being replaced.
+`progressreport.tex` is current.
 
 ## No comments
 
