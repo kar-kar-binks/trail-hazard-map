@@ -31,9 +31,6 @@ dev = ["pytest"]
 
 [project.scripts]
 trail-hazard-map = "trail_hazard_map.cli:main"
-build-ground-truth = "trail_hazard_map.data.build_ground_truth:main"
-build-conditions = "trail_hazard_map.data.build_conditions:main"
-build-training-dataset = "trail_hazard_map.data.build_training_dataset:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
