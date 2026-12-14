@@ -27,6 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+snow = ["rasterio"]
 dev = ["pytest"]
 
 [project.scripts]

@@ -13,7 +13,7 @@ from trail_hazard_map.data.trails import Trails, download
 from trail_hazard_map.difficulty.trails import TrailScorer
 from trail_hazard_map.registration.stage import split_of
 
-from .records import photo_record, script
+from .records import photo_record, script, snow_data_dir
 from .terrain3d import write_regions
 
 WEB = Path(__file__).parent / "web"
@@ -96,7 +96,15 @@ def one(photo_id):
     camera = ctx.camera(photo, width, height)
     surface = w["surfaces"].get(photo_id)
     found = w["aligned"].get(photo_id) or {}
-    record = photo_record(cfg, w["dem"], w["trails"], w["peaks"], w["scorer"], photo.lon, photo.lat, camera, width, height, pose, compass_pose(compass), found.get("points", []), surface)
+    trail_gps = []
+    record = photo_record(cfg, w["dem"], w["trails"], w["peaks"], w["scorer"], photo.lon, photo.lat, camera, width, height, pose, compass_pose(compass), found.get("points", []), surface, trail_gps=trail_gps)
+    private = {
+        "lon": photo.lon,
+        "lat": photo.lat,
+        "captured_at": w["orientation"].get(photo_id, {}).get("captured_at"),
+        "trail_gps": trail_gps,
+    }
+    (snow_data_dir(cfg) / f"{photo_id}.json").write_text(json.dumps(private, separators=(",", ":")))
     (out / "data" / f"{photo_id}.js").write_text(script("TG.add", photo_id, record))
     target = out / "photos" / f"{photo_id}.jpg"
     if not target.exists():
@@ -115,6 +123,7 @@ def write_app(ctx, log=print):
     out = Path(cfg["app"]["folder"])
     (out / "data").mkdir(parents=True, exist_ok=True)
     (out / "photos").mkdir(exist_ok=True)
+    snow_data_dir(cfg).mkdir(parents=True, exist_ok=True)
     for source in WEB.iterdir():
         shutil.copy(source, out / source.name)
     icon(out / "icon-192.png", 192)

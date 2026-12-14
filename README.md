@@ -26,11 +26,9 @@ Third-party: NumPy, SciPy, Pillow, Matplotlib, PyTorch and Transformers (frozen 
 ## Run
 
 ```bash
-uv sync --extra dev
-.venv/bin/trail-hazard-map fetch
-.venv/bin/trail-hazard-map all
-.venv/bin/trail-hazard-map serve
-.venv/bin/python -m pytest -q tests
+uv sync --extra snow &&
+TRAILGUARD_SNOW_CHECKPOINT="$PWD/snow_cnn_raw.pt" \
+.venv/bin/trail-hazard-map serve --port 8002
 ```
 
 `fetch` needs a free Mapillary token in a file named `.env` (ignored by git) as `MAPILLARY_TOKEN='MLY|...'`. Settings are in `config.yaml`. Open the address that `serve` prints. Add `--lan` to open it from a phone on the same network; anyone on that network can then upload to it.
@@ -47,6 +45,7 @@ For European and U.S. uploads, point `trails.regional_maps` in `config.yaml` at 
 | Yellow | moderate |
 | Orange | hard |
 | Red | severe |
+| Blue| snow covered |
 
 The estimate comes from a 30 m terrain model, so it cannot see features smaller than that, and photo hazards only exist where there is a photo. Neither has been checked against hand labels. The app can also show the official swisstopo categories.
 
