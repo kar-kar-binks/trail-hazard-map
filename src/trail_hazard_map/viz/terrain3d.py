@@ -4,7 +4,6 @@ from pathlib import Path
 
 import numpy as np
 
-from trail_hazard_map.data.projection import lv95_to_wgs84, wgs84_to_lv95
 from trail_hazard_map.data.trails import densify
 from trail_hazard_map.registration.overlay import KINDS
 
@@ -29,14 +28,16 @@ def region(dem, trails, peaks, scorer, lat, lon, cfg):
     lats = lat + offsets[::-1] / METRES_PER_DEGREE
     grid_lon, grid_lat = np.meshgrid(lons, lats)
     heights = dem.sample(grid_lon, grid_lat)
-    packed = np.clip(np.nan_to_num(heights) * 10, 0, 65535).astype("<u2")
-    east0, north0 = wgs84_to_lv95(lon, lat)
+    heights = np.nan_to_num(heights)
+    base = min(0, int(np.floor(heights.min())))
+    packed = np.clip((heights - base) * 10, 0, 65535).astype("<u2")
+    east0, north0 = trails.project(lon, lat)
     lines = []
     for kind, line in trails.within(float(east0), float(north0), half * 1.42):
         points = densify(line, cfg["difficulty"]["spacing_m"])
         if len(points) < 2:
             continue
-        point_lon, point_lat = lv95_to_wgs84(points[:, 0], points[:, 1])
+        point_lon, point_lat = trails.unproject(points[:, 0], points[:, 1])
         x = (point_lon - lon) * per_lon
         y = (point_lat - lat) * METRES_PER_DEGREE
         inside = (np.abs(x) < half) & (np.abs(y) < half)
@@ -67,7 +68,7 @@ def region(dem, trails, peaks, scorer, lat, lon, cfg):
             z = float(dem.sample(peak["lon"], peak["lat"]))
             named.append([peak["name"], int(round(float(x))), int(round(float(y))), int(round(z))])
     named.sort(key=lambda n: -n[3])
-    return {"lat": lat, "lon": lon, "half": half, "size": size, "heights": base64.b64encode(packed.tobytes()).decode(), "trails": lines, "peaks": named[: c["peaks"]]}
+    return {"lat": lat, "lon": lon, "half": half, "size": size, "base": base, "heights": base64.b64encode(packed.tobytes()).decode(), "trails": lines, "peaks": named[: c["peaks"]]}
 
 
 def write_regions(out, dem, trails, peaks, scorer, photos, cfg, log=print):

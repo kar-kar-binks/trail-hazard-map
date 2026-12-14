@@ -171,7 +171,8 @@ function describe(surface) {
 }
 
 function legend() {
-  const items = colourMode === "difficulty" ? LEVEL_NAMES.map((n, i) => [LEVEL_COLOURS[i], n]) : [["#ffd60a", "hiking"], ["#ff3b30", "mountain"], ["#3b82f6", "alpine"]];
+  const official = colourMode === "official" && !showing.meta.regional;
+  const items = official ? [["#ffd60a", "hiking"], ["#ff3b30", "mountain"], ["#3b82f6", "alpine"]] : LEVEL_NAMES.map((n, i) => [LEVEL_COLOURS[i], n]);
   $("legend").innerHTML = items.map(([c, n]) => '<i style="background:' + c + '"></i> ' + n).join(" ");
 }
 
@@ -196,6 +197,7 @@ function drawTimeline() {
 }
 
 async function show(index) {
+  if (!PHOTOS.length) return;
   current = (index + PHOTOS.length) % PHOTOS.length;
   const meta = PHOTOS[current];
   const [data, im] = await Promise.all([load(meta.id), picture(meta.id)]);
@@ -206,6 +208,8 @@ async function show(index) {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(im, 0, 0);
   showing = { meta, data, image: im, lat: meta.lat, lon: meta.lon };
+  document.querySelector('[data-colour="official"]').disabled = !!meta.regional;
+  updateMap(meta);
   legend();
   $("surface").textContent = describe(data.surface);
   drawTimeline();
@@ -222,7 +226,7 @@ async function show(index) {
     for (const [kind, path, scores] of data.trails) {
       const pts = [];
       for (let i = 0; i < path.length; i += 2) pts.push(project(rad(path[i] / 1000), rad(path[i + 1] / 1000)));
-      if (colourMode === "official" || !scores) {
+      if ((colourMode === "official" && !meta.regional) || !scores) {
         stroke(ctx, pts, COLOURS[kind], 4 * scale);
         continue;
       }
@@ -244,9 +248,6 @@ async function show(index) {
   const turn = data.compass && data.best ? ((data.best[0] - data.compass[0] + 540) % 360) - 180 : null;
   $("info").textContent = (String(meta.id).startsWith("upload") ? "Your photo. Heading " : "Photo " + meta.id + ". Heading ") + ((pose[0] + 360) % 360).toFixed(0) + "°" +
     (turn === null || meta.source === "none" ? "" : ", " + Math.abs(turn).toFixed(1) + "° from the phone compass") + ".";
-  if (map) {
-    marker.setLatLng([meta.lat, meta.lon]);
-  }
 }
 
 function openTab(name) {
@@ -266,23 +267,43 @@ function stopWalk() {
 }
 
 function neighbour(step) {
+  if (!PHOTOS.length) return 0;
   const seq = PHOTOS[current].seq;
   let i = current + step;
   if (!PHOTOS[i] || PHOTOS[i].seq !== seq) i = PHOTOS.findIndex(p => p.seq === seq);
   return i;
 }
 
+let swissMap, worldMap;
+
 function startMap() {
-  if (!window.L || !PHOTOS.length) { $("leaflet").textContent = "Map needs a network connection. Use the Photo tab."; return; }
-  map = L.map("leaflet").setView([PHOTOS[current].lat, PHOTOS[current].lon], 12);
-  L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", { maxZoom: 18, attribution: "&copy; swisstopo" }).addTo(map);
-  L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-wanderwege/default/current/3857/{z}/{x}/{y}.png", { maxZoom: 18, opacity: 0.7 }).addTo(map);
+  if (!window.L) { $("leaflet").textContent = "Map needs a network connection. Use the Photo tab."; return; }
+  const first = PHOTOS[current] || { lat: 46.1, lon: 7.9 };
+  map = L.map("leaflet").setView([first.lat, first.lon], 12);
+  swissMap = L.layerGroup([
+    L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", { maxZoom: 18, attribution: "&copy; swisstopo" }),
+    L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-wanderwege/default/current/3857/{z}/{x}/{y}.png", { maxZoom: 18, opacity: 0.7 })
+  ]).addTo(map);
+  worldMap = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
   const renderer = L.canvas({ padding: 0.3 });
   PHOTOS.forEach((p, i) => {
     L.circleMarker([p.lat, p.lon], { renderer, radius: 7, weight: 1, color: "#000", fillOpacity: 0.9, fillColor: p.source === "skyline" ? "#2ecc71" : p.source === "walk" ? "#5ac8fa" : "#9aa5a0" })
       .on("click", () => { current = i; openTab("view"); }).addTo(map);
   });
-  marker = L.circleMarker([PHOTOS[current].lat, PHOTOS[current].lon], { radius: 12, color: "#fff", weight: 3, fill: false }).addTo(map);
+  marker = L.circleMarker([first.lat, first.lon], { radius: 12, color: "#fff", weight: 3, fill: false }).addTo(map);
+}
+
+function updateMap(meta) {
+  if (!map) return;
+  const layer = meta.regional ? worldMap : swissMap;
+  if (!map.hasLayer(layer)) {
+    map.removeLayer(meta.regional ? swissMap : worldMap);
+    layer.addTo(map);
+    map.setView([meta.lat, meta.lon], 12);
+  } else if (!map.getBounds().contains([meta.lat, meta.lon])) {
+    map.panTo([meta.lat, meta.lon]);
+  }
+  marker.setLatLng([meta.lat, meta.lon]);
 }
 
 let ready3d = false;
@@ -290,6 +311,7 @@ let routeLevels = null;
 let routePhotos = [];
 
 async function open3d() {
+  if (!PHOTOS.length) return;
   if (!ready3d) {
     ready3d = View3D.setup($("gl"), $("names"));
     View3D.state.onframe = onFrame3d;
@@ -302,6 +324,8 @@ async function open3d() {
   }
   routeLevels = null;
   $("passing").hidden = true;
+  $("recolour").disabled = !!showing.meta.regional;
+  if (showing.meta.regional) View3D.setMode("difficulty");
   await View3D.show(showing.lat, showing.lon, PHOTOS, showing);
   drawProfile(0);
 }
@@ -464,7 +488,7 @@ function base64(file) {
 
 async function send(place) {
   if (!pending) return;
-  $("status").textContent = "Finding the skyline, fitting the terrain and checking the path. This takes a few seconds.";
+  $("status").textContent = "Loading the trail map and elevation, then matching the skyline.";
   let reply;
   try {
     const response = await fetch("api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: pending, ...place }) });
@@ -478,7 +502,8 @@ async function send(place) {
   $("where").hidden = true;
   $("status").textContent = "";
   const id = "upload-" + Date.now();
-  const meta = { ...reply.meta, id, seq: id };
+  const meta = { ...reply.meta, id, seq: id, regional: !!reply.terrain };
+  if (reply.terrain) View3D.receive(id, reply.terrain);
   uploads.set(id, reply.image);
   cache.set(id, reply.data);
   byId.set(id, PHOTOS.length);

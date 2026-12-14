@@ -5,6 +5,11 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+from pyogrio import read_dataframe, read_info
+from pyproj import CRS, Transformer
+from shapely.geometry import box
+
+from .projection import lv95_to_wgs84, wgs84_to_lv95
 
 ENVELOPE_BYTES = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}
 TABLE = "tlm_strassen_strasse"
@@ -41,8 +46,12 @@ def point_to_line(point, line):
 
 
 class Trails:
-    def __init__(self, path):
-        self.db = sqlite3.connect(f"file:{Path(path).resolve()}?mode=ro", uri=True)
+    project = staticmethod(wgs84_to_lv95)
+    unproject = staticmethod(lv95_to_wgs84)
+
+    def __init__(self, path, check_same_thread=True):
+        uri = Path(path).resolve().as_uri() + "?mode=ro"
+        self.db = sqlite3.connect(uri, uri=True, check_same_thread=check_same_thread)
 
     def near(self, east, north, radius):
         query = f"select t.uuid, t.wanderwege, t.geom from rtree_{TABLE}_geom r join {TABLE} t on t.id = r.id where r.maxx >= ? and r.minx <= ? and r.maxy >= ? and r.miny <= ?"
@@ -55,6 +64,44 @@ class Trails:
         query = f"select t.wanderwege, t.geom from rtree_{TABLE}_geom r join {TABLE} t on t.id = r.id where r.maxx >= ? and r.minx <= ? and r.maxy >= ? and r.miny <= ?"
         rows = self.db.execute(query, (east - radius, east + radius, north - radius, north + radius))
         return [(kind, linestring(blob)) for kind, blob in rows if kind]
+
+
+class RegionalTrails:
+    def __init__(self, lines, local_crs):
+        self.lines = lines
+        self.project = Transformer.from_crs("EPSG:4326", local_crs, always_xy=True).transform
+        self.unproject = Transformer.from_crs(local_crs, "EPSG:4326", always_xy=True).transform
+
+    @classmethod
+    def load(cls, paths, lon, lat, radius):
+        local_crs = CRS.from_proj4(f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m")
+        window = box(-radius, -radius, radius, radius)
+
+        for filename in paths:
+            path = Path(filename)
+            if not path.is_file():
+                continue
+
+            info = read_info(path)
+            to_source = Transformer.from_crs(local_crs, info["crs"], always_xy=True)
+            bounds = to_source.transform_bounds(*window.bounds)
+            if not np.isfinite(bounds).all():
+                continue
+
+            frame = read_dataframe(path, bbox=bounds, columns=[])
+            if frame.empty:
+                continue
+
+            lines = frame.geometry.to_crs(local_crs).clip(window).explode(index_parts=False)
+            lines = lines[lines.geom_type == "LineString"]
+            if not lines.empty:
+                return cls(lines, local_crs)
+
+        return None
+
+    def within(self, east, north, radius):
+        nearby = self.lines.cx[east - radius : east + radius, north - radius : north + radius]
+        return [(None, np.asarray(line.coords)) for line in nearby]
 
 
 def densify(line, spacing):

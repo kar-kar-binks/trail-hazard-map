@@ -12,9 +12,11 @@ def milli(values):
     return np.round(np.degrees(values) * 1000).astype(int).tolist()
 
 
-def photo_record(cfg, dem, trails, peaks, scorer, lon, lat, camera, width, height, pose, compass, points, surface):
+def photo_record(cfg, dem, trails, peaks, scorer, lon, lat, camera, width, height, pose, compass, points, surface, *, horizon=None):
     eye = float(dem.sample(lon, lat)) + cfg["horizon"]["eye_m"]
-    horizon = render(dem, lon, lat, cfg, eye)
+    if horizon is None:
+        horizon = render(dem, lon, lat, cfg, eye)
+
     lines = []
     for kind, run in trail_paths(dem, trails, lon, lat, eye, cfg, scorer):
         flat = np.empty(2 * len(run))

@@ -1,7 +1,6 @@
 import numpy as np
 
 from trail_hazard_map.data.dem import local
-from trail_hazard_map.data.projection import lv95_to_wgs84, wgs84_to_lv95
 from trail_hazard_map.data.trails import densify
 
 from .horizon import drop, visible
@@ -16,7 +15,7 @@ def angles_of(east, north, height, eye, refraction):
 
 def trail_paths(dem, trails, lon, lat, eye, cfg, scorer=None):
     c = cfg["overlay"]
-    east0, north0 = wgs84_to_lv95(lon, lat)
+    east0, north0 = trails.project(lon, lat)
     pieces, scores = [], []
     for kind, line in trails.within(east0, north0, c["trail_radius_m"]):
         points = densify(line, c["trail_spacing_m"])
@@ -26,7 +25,7 @@ def trail_paths(dem, trails, lon, lat, eye, cfg, scorer=None):
     if not pieces:
         return []
     every = np.concatenate([p for _, p in pieces])
-    lons, lats = lv95_to_wgs84(every[:, 0], every[:, 1])
+    lons, lats = trails.unproject(every[:, 0], every[:, 1])
     east, north = local(lon, lat, lons, lats)
     height = dem.sample(lons, lats) + c["trail_lift_m"]
     distance = np.hypot(east, north)

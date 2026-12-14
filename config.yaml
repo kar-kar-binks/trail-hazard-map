@@ -22,8 +22,12 @@ trails:
   path: data/trails/wanderwege.gpkg
   match_max_m: 10.0
   match_margin_m: 5.0
+  regional_maps:
+    - data/processed/osm_segments_europe.gpkg
+    - data/processed/us_segments_labeled.gpkg
 dem:
   url: https://copernicus-dem-30m.s3.amazonaws.com
+  fallback_url: https://copernicus-dem-90m.s3.amazonaws.com
   folder: data/dem
   lats: [45, 46]
   lons: [7, 8]

@@ -122,11 +122,11 @@ window.View3D = (() => {
     return [(lon + 180) / 360 * n, (1 - s / Math.PI) / 2 * n];
   }
 
-  function buildTerrain() {
+  function buildTerrain(withAerialImage) {
     const gl = state.gl;
     const d = state.data, size = d.size, half = d.half;
     const raw = Uint8Array.from(atob(d.heights), c => c.charCodeAt(0));
-    heights = Float32Array.from(new Uint16Array(raw.buffer), v => v / 10);
+    heights = Float32Array.from(new Uint16Array(raw.buffer), v => v / 10 + (d.base || 0));
     const position = new Float32Array(size * size * 3), normal = new Float32Array(size * size * 3), uv = new Float32Array(size * size * 2);
     const step = 2 * half / (size - 1);
     const dLat = half / LAT_M, dLon = half / (LAT_M * Math.cos(d.lat * Math.PI / 180));
@@ -159,7 +159,7 @@ window.View3D = (() => {
       }
     }
     terrain = { position: buffer(gl, position), normal: buffer(gl, normal), uv: buffer(gl, uv), index: buffer(gl, index, gl.ELEMENT_ARRAY_BUFFER), count: index.length, textured: 0 };
-    drape(tx0, ty0, wide, tall, zoom);
+    if (withAerialImage) drape(tx0, ty0, wide, tall, zoom);
   }
 
   function drape(tx0, ty0, wide, tall, zoom) {
@@ -266,13 +266,13 @@ window.View3D = (() => {
   }
 
   async function show(lat, lon, photos, photo) {
-    const n = nearest(lat, lon);
+    const n = photo.meta.regional ? photo.meta.id : nearest(lat, lon);
     if (n !== state.region) {
       const data = await fetchRegion(n);
       state.region = n;
       state.data = data;
       texture = null;
-      buildTerrain();
+      buildTerrain(!photo.meta.regional);
       buildTrails();
     }
     setPhotos(photos);

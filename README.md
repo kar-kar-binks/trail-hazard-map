@@ -37,6 +37,8 @@ uv sync --extra dev
 
 Uploading uses the location and compass heading stored in the photo. Without a location, the app asks for one.
 
+For European and U.S. uploads, point `trails.regional_maps` in `config.yaml` at the saved trail GeoPackages. The app looks up nearby trails by GPS and downloads only the Copernicus elevation tiles it needs. It reuses tiles in `data/dem/` on later uploads. [Copernicus elevation data](https://registry.opendata.aws/copernicus-dem/)
+
 ## Colours
 
 | Colour | Difficulty estimate |
