@@ -64,5 +64,3 @@ Code carries no comments or docstrings, checked by `tools/check_no_comments.py`.
 ## Attribution
 
 Photos and renderings derived from them: Mapillary contributors, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Trails, map and aerial imagery: Federal Office of Topography swisstopo. Terrain: Copernicus DEM, © DLR e.V. and Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA. Summit names: © OpenStreetMap contributors.
-
-The code in this repository was written by Claude (Anthropic), an AI coding assistant, under the team's direction.
