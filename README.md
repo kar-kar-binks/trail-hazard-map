@@ -6,6 +6,8 @@
 
 CSCI 1430 final project: Mingxin (Bowen) Liu, Kartik Shrivastava, Noah Kaufman.
 
+We hope you enjoy!!
+
 ## What it does
 
 | Step | How | Code |
@@ -50,14 +52,6 @@ The estimate comes from a 30 m terrain model, so it cannot see features smaller 
 ## Evaluation
 
 Photo sequences are split into development and test walks and the settings were chosen on the walks in the development set only. `trail-hazard-map evaluate --split test` compares the relative rotation between photos of one walk (measured from image features). The app's Label tab collects hand-marked summits and skylines to check for correctness.
-
-## Documents
-
-`progressreport.tex` is current.
-
-## No comments
-
-Code carries no comments or docstrings, checked by `tools/check_no_comments.py`.
 
 ## Attribution
 
